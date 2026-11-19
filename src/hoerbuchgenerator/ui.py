@@ -69,8 +69,8 @@ def create_ui(
                     label="Ausgabename (bei direkter Texteingabe)"
                 )
                 synthesis_files = gr.File(
-                    label="TXT-Dateien (optional)",
-                    file_types=[".txt"],
+                    label="TXT-, PDF- oder EPUB-Dateien (optional)",
+                    file_types=[".txt", ".pdf", ".epub"],
                     file_count="multiple",
                     type="filepath",
                 )

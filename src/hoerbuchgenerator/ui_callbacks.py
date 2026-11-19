@@ -7,6 +7,10 @@ from typing import Any
 import gradio as gr
 from fastapi import FastAPI, HTTPException
 
+from hoerbuchgenerator.document_extraction import (
+    SUPPORTED_SYNTHESIS_INPUTS,
+    SynthesisInput,
+)
 from hoerbuchgenerator.synthesis import MAX_SYNTHESIS_FILES, MAX_TEXT_BYTES
 from hoerbuchgenerator.ui_status import create_status_callbacks
 
@@ -65,7 +69,7 @@ def create_ui_callbacks(
         language: str | None,
         output_format: str,
     ):
-        items: list[tuple[str, Callable[[int], Any]]] = []
+        items: list[SynthesisInput] = []
         if text and text.strip():
             if not output_name or not output_name.strip():
                 message = "Bitte einen Ausgabenamen fuer den Text eingeben."
@@ -83,19 +87,25 @@ def create_ui_callbacks(
                 offset += len(chunk)
                 return chunk
 
-            items.append((output_name.strip(), read_text))
+            items.append(
+                SynthesisInput(
+                    name=output_name.strip(),
+                    filename="text-input.txt",
+                    read_chunk=read_text,
+                )
+            )
         elif uploaded_files:
             if len(uploaded_files) > MAX_SYNTHESIS_FILES:
                 message = (
-                    f"Es koennen maximal {MAX_SYNTHESIS_FILES} Textdateien "
+                    f"Es koennen maximal {MAX_SYNTHESIS_FILES} Dateien "
                     "gleichzeitig verarbeitet werden."
                 )
                 return "", message, gr.skip(), gr.skip(), gr.skip()
             total_upload_bytes = 0
             file_paths = [Path(file_path) for file_path in uploaded_files]
             for path in file_paths:
-                if path.suffix.lower() != ".txt":
-                    message = "Erlaubt sind nur TXT-Dateien."
+                if path.suffix.lower() not in SUPPORTED_SYNTHESIS_INPUTS:
+                    message = "Erlaubt sind nur TXT-, PDF- und EPUB-Dateien."
                     return "", message, gr.skip(), gr.skip(), gr.skip()
                 try:
                     total_upload_bytes += path.stat().st_size
@@ -107,7 +117,7 @@ def create_ui_callbacks(
                     message = "Eine TXT-Datei konnte nicht gelesen werden."
                     return "", message, gr.skip(), gr.skip(), gr.skip()
             if total_upload_bytes > MAX_TEXT_BYTES:
-                message = "Die Textdateien ueberschreiten gemeinsam das Uploadlimit."
+                message = "Die Eingabedateien ueberschreiten gemeinsam das Uploadlimit."
                 return "", message, gr.skip(), gr.skip(), gr.skip()
 
             for path in file_paths:
@@ -131,9 +141,18 @@ def create_ui_callbacks(
                     position[0] += len(chunk)
                     return chunk
 
-                items.append((path.stem, read_file))
+                items.append(
+                    SynthesisInput(
+                        name=path.stem,
+                        filename=path.name,
+                        read_chunk=read_file,
+                    )
+                )
         else:
-            message = "Bitte Text eingeben oder mindestens eine TXT-Datei hochladen."
+            message = (
+                "Bitte Text eingeben oder mindestens eine TXT-, PDF- oder "
+                "EPUB-Datei hochladen."
+            )
             return "", message, gr.skip(), gr.skip(), gr.skip()
         if not voice:
             message = "Bitte eine Stimme auswaehlen."

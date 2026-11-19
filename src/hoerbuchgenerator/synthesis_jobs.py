@@ -8,6 +8,12 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 
+from hoerbuchgenerator.document_extraction import (
+    DocumentExtractionError,
+    SUPPORTED_SYNTHESIS_INPUTS,
+    SynthesisInput,
+    extract_document_text,
+)
 from hoerbuchgenerator.jobs import JobSlotBusy
 from hoerbuchgenerator.naming import make_slug
 from hoerbuchgenerator.synthesis import (
@@ -41,7 +47,7 @@ def create_synthesis_job_handler(
     voice_service_available: Callable[[], bool],
 ):
     async def accept_synthesis(
-        items: list[tuple[str, Callable[[int], Any]]],
+        items: list[SynthesisInput],
         voice: str,
         language: str | None,
         output_format: str,
@@ -71,14 +77,24 @@ def create_synthesis_job_handler(
             raise HTTPException(status_code=422, detail={"code": "invalid_file_count"})
 
         seen_names: set[str] = set()
-        for output_name, _ in items:
+        for item in items:
             try:
-                slug = make_slug(output_name)
+                slug = make_slug(item.name)
             except ValueError as error:
                 raise HTTPException(
                     status_code=422,
                     detail={"code": "invalid_output_name"},
                 ) from error
+            filename = item.filename.replace("\\", "/").rsplit("/", 1)[-1]
+            suffix = Path(filename).suffix.lower()
+            if suffix not in SUPPORTED_SYNTHESIS_INPUTS:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "unsupported_text_format",
+                        "message": "Erlaubt sind TXT-, PDF- und EPUB-Dateien.",
+                    },
+                )
             if slug in seen_names:
                 raise HTTPException(
                     status_code=422,
@@ -101,31 +117,65 @@ def create_synthesis_job_handler(
         staged: list[tuple[str, Path]] = []
         try:
             work_root.mkdir(parents=True, exist_ok=True)
-            total_bytes = 0
-            for index, (output_name, read_chunk) in enumerate(items):
+            total_upload_bytes = 0
+            total_text_bytes = 0
+            for index, item in enumerate(items):
+                filename = item.filename.replace("\\", "/").rsplit("/", 1)[-1]
+                suffix = Path(filename).suffix.lower()
+                source_path = work_root / f"source-{index:03d}{suffix}"
                 text_path = work_root / f"input-{index:03d}.txt"
-                with text_path.open("wb") as target:
-                    while chunk := await read_chunk(64 * 1024):
-                        total_bytes += len(chunk)
-                        if total_bytes > MAX_TEXT_BYTES:
+                with source_path.open("wb") as target:
+                    while chunk := await item.read_chunk(64 * 1024):
+                        total_upload_bytes += len(chunk)
+                        if total_upload_bytes > MAX_TEXT_BYTES:
                             raise HTTPException(
                                 status_code=413,
-                                detail={"code": "text_too_large"},
+                                detail={
+                                    "code": "text_too_large",
+                                    "message": (
+                                        "Die Eingabedateien ueberschreiten "
+                                        "gemeinsam das Uploadlimit."
+                                    ),
+                                },
                             )
                         target.write(chunk)
                 try:
-                    text = text_path.read_text(encoding="utf-8-sig")
-                except UnicodeDecodeError as error:
-                    raise HTTPException(
-                        status_code=422,
-                        detail={"code": "invalid_text_encoding"},
-                    ) from error
-                if not text.strip():
-                    raise HTTPException(
-                        status_code=422,
-                        detail={"code": "empty_text"},
+                    text = await asyncio.to_thread(
+                        extract_document_text,
+                        source_path,
+                        max_bytes=MAX_TEXT_BYTES - total_text_bytes,
                     )
-                staged.append((output_name, text_path))
+                except DocumentExtractionError as error:
+                    raise HTTPException(
+                        status_code=413 if error.code == "text_too_large" else 422,
+                        detail={
+                            "code": error.code,
+                            "message": str(error),
+                        },
+                    ) from error
+                encoded_text = text.encode("utf-8")
+                total_text_bytes += len(encoded_text)
+                if total_text_bytes > MAX_TEXT_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail={
+                            "code": "text_too_large",
+                            "message": (
+                                "Der extrahierte Gesamttext ueberschreitet "
+                                "das Uploadlimit."
+                            ),
+                        },
+                    )
+                text_path.write_bytes(encoded_text)
+                staged.append((item.name, text_path))
+        except asyncio.CancelledError:
+            await app.state.jobs.finish(
+                job["id"],
+                "cancelled",
+                error="Syntheseeingabe wurde abgebrochen",
+            )
+            shutil.rmtree(work_root, ignore_errors=True)
+            raise
         except Exception:
             await app.state.jobs.finish(
                 job["id"],

@@ -9,6 +9,10 @@ from typing import Any
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
+from hoerbuchgenerator.document_extraction import (
+    SUPPORTED_SYNTHESIS_INPUTS,
+    SynthesisInput,
+)
 from hoerbuchgenerator.voice_catalog import VoiceCatalogError, list_voice_profiles
 
 
@@ -139,7 +143,13 @@ def register_api_routes(
             return chunk
 
         accepted = await accept_synthesis(
-            [(name, read_chunk)],
+            [
+                SynthesisInput(
+                    name=name,
+                    filename="text-input.txt",
+                    read_chunk=read_chunk,
+                )
+            ],
             voice,
             language,
             output_format,
@@ -153,20 +163,29 @@ def register_api_routes(
         language: str | None = Form(default=None),
         output_format: str = Form(default="mp3", alias="format"),
     ) -> JSONResponse:
-        items: list[tuple[str, Callable[[int], Any]]] = []
+        items: list[SynthesisInput] = []
         try:
             for upload in files:
                 filename = (upload.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
-                if Path(filename).suffix.lower() != ".txt":
+                if Path(filename).suffix.lower() not in SUPPORTED_SYNTHESIS_INPUTS:
                     raise HTTPException(
                         status_code=422,
-                        detail={"code": "unsupported_text_format"},
+                        detail={
+                            "code": "unsupported_text_format",
+                            "message": "Erlaubt sind TXT-, PDF- und EPUB-Dateien.",
+                        },
                     )
 
                 async def read_chunk(size: int, current=upload) -> bytes:
                     return await current.read(size)
 
-                items.append((Path(filename).stem, read_chunk))
+                items.append(
+                    SynthesisInput(
+                        name=Path(filename).stem,
+                        filename=filename,
+                        read_chunk=read_chunk,
+                    )
+                )
             accepted = await accept_synthesis(
                 items,
                 voice,

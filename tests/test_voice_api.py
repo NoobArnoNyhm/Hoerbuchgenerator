@@ -356,7 +356,7 @@ def test_gradio_separates_synthesis_views_and_shares_top_status(tmp_path):
     assert {
         "Text",
         "Ausgabename (bei direkter Texteingabe)",
-        "TXT-Dateien (optional)",
+        "TXT-, PDF- oder EPUB-Dateien (optional)",
         "Stimme",
         "Sprache",
         "Ausgabeformat",
@@ -501,7 +501,7 @@ def test_gradio_synthesis_rejects_too_many_files_before_reading(tmp_path):
         )
     )
     message = (
-        f"Es koennen maximal {MAX_SYNTHESIS_FILES} Textdateien "
+        f"Es koennen maximal {MAX_SYNTHESIS_FILES} Dateien "
         "gleichzeitig verarbeitet werden."
     )
 
@@ -546,7 +546,7 @@ def test_gradio_synthesis_checks_combined_file_size_before_reading(
             "wav",
         )
     )
-    message = "Die Textdateien ueberschreiten gemeinsam das Uploadlimit."
+    message = "Die Eingabedateien ueberschreiten gemeinsam das Uploadlimit."
 
     assert submitted == ("", message, gr.skip(), gr.skip(), gr.skip())
 
@@ -591,8 +591,12 @@ def test_gradio_synthesis_preserves_uploaded_file_order_and_content(tmp_path):
 
     async def accept_synthesis(items, voice, language, output_format):
         captured["items"] = [
-            (name, await read_all(reader))
-            for name, reader in items
+            (
+                item.name,
+                item.filename,
+                await read_all(item.read_chunk),
+            )
+            for item in items
         ]
         captured["voice"] = voice
         captured["language"] = language
@@ -609,9 +613,11 @@ def test_gradio_synthesis_preserves_uploaded_file_order_and_content(tmp_path):
         return b"".join(chunks)
 
     first = tmp_path / "chapter-one.txt"
-    second = tmp_path / "chapter-two.txt"
+    second = tmp_path / "chapter-two.PDF"
+    third = tmp_path / "chapter-three.epub"
     first.write_bytes("Erstes Kapitel".encode("utf-8"))
-    second.write_bytes("Zweites Kapitel".encode("utf-8"))
+    second.write_bytes(b"PDF source")
+    third.write_bytes(b"EPUB source")
     callbacks = create_ui_callbacks(
         FastAPI(),
         tmp_path,
@@ -624,7 +630,7 @@ def test_gradio_synthesis_preserves_uploaded_file_order_and_content(tmp_path):
         callbacks[1](
             "",
             "",
-            [str(first), str(second)],
+            [str(first), str(second), str(third)],
             "test-voice",
             "de",
             "wav",
@@ -640,8 +646,9 @@ def test_gradio_synthesis_preserves_uploaded_file_order_and_content(tmp_path):
     )
     assert captured == {
         "items": [
-            ("chapter-one", "Erstes Kapitel".encode("utf-8")),
-            ("chapter-two", "Zweites Kapitel".encode("utf-8")),
+            ("chapter-one", "chapter-one.txt", "Erstes Kapitel".encode("utf-8")),
+            ("chapter-two", "chapter-two.PDF", b"PDF source"),
+            ("chapter-three", "chapter-three.epub", b"EPUB source"),
         ],
         "voice": "test-voice",
         "language": "de",

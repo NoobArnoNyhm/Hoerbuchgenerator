@@ -52,7 +52,7 @@ def test_gradio_ui_is_mounted_separately_and_hidden_from_api_schema():
 
     assert blocks.api_open is False
     assert "Text" in labels
-    assert "TXT-Dateien (optional)" in labels
+    assert "TXT-, PDF- oder EPUB-Dateien (optional)" in labels
     assert "Audiodatei (WAV oder MP3)" in labels
     assert "Erkannter Text" in labels
     assert "Stimme" in labels

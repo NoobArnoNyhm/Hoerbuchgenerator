@@ -142,11 +142,14 @@ curl.exe -o kapitel_eins.wav `
   http://127.0.0.1:8000/api/v1/output/kapitel_eins.wav
 ```
 
-Mehrere UTF-8-Textdateien koennen gesammelt ueber
-`POST /api/v1/synthesis/files` mit wiederholten `files=@kapitel.txt`-Feldern
-eingereicht werden. `voice` ist der Stimmen-Slug; `language` ist optional und
-akzeptiert einen Sprachcode wie `de` oder `en` (standardmaessig die erkannte
-Stimmensprache). `format` ist `wav` oder `mp3` und standardmaessig `mp3`.
+Mehrere TXT-, PDF- und EPUB-Dateien koennen gesammelt ueber
+`POST /api/v1/synthesis/files` mit wiederholten `files=@kapitel.pdf`-Feldern
+eingereicht werden. PDFs werden ausschliesslich aus ihrem vorhandenen Textlayer
+gelesen; es gibt keine OCR. Seitenkopf/-fusszeilen, EPUB-Navigation,
+semantische Kopf-/Fusszeilen und Seitenumbruchmarker werden ausgelassen.
+`voice` ist der Stimmen-Slug; `language` ist optional und akzeptiert einen
+Sprachcode wie `de` oder `en` (standardmaessig die erkannte Stimmensprache).
+`format` ist `wav` oder `mp3` und standardmaessig `mp3`.
 Chunks werden sequenziell synthetisiert, mit EBU-R128-Lautheitsnormalisierung
 auf -20 LUFS (True Peak -2 dBTP) und getesteten Pausen zusammengefuegt und erst
 nach Validierung atomar in `data/output/` veroeffentlicht.
@@ -220,6 +223,9 @@ Verantwortlichkeiten aufgeteilt:
 - [voice_jobs.py](src/hoerbuchgenerator/voice_jobs.py) und
   [synthesis_jobs.py](src/hoerbuchgenerator/synthesis_jobs.py) nehmen Auftraege
   entgegen und steuern deren Ausfuehrung ueber denselben `JobManager`.
+- [document_extraction.py](src/hoerbuchgenerator/document_extraction.py)
+  extrahiert UTF-8-Text aus TXT, PDFs und EPUBs; PDF nutzt `pdfplumber`
+  ohne OCR, EPUB wird mit Python-ZIP/XML-Unterstuetzung gelesen.
 - [worker.py](src/hoerbuchgenerator/worker.py) steuert den Prozess;
   [worker_runtime.py](src/hoerbuchgenerator/worker_runtime.py) laedt im
   Kindprozess die Modelle und verarbeitet Befehle.
