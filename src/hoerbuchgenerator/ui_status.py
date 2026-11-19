@@ -5,10 +5,16 @@ from pathlib import Path
 from typing import Any
 
 import gradio as gr
+from gradio.i18n import I18nData
 from fastapi import FastAPI
 
 from hoerbuchgenerator.jobs import TERMINAL_STATES
 from hoerbuchgenerator.voice_catalog import VoiceCatalogError, list_voice_profiles
+from hoerbuchgenerator.ui_translations import (
+    TRANSLATIONS,
+    ui_text,
+    ui_text_with_value,
+)
 
 
 def _format_remaining_time(seconds: float) -> str:
@@ -23,6 +29,13 @@ def _format_remaining_time(seconds: float) -> str:
     if seconds or not parts:
         parts.append(f"{seconds} Sek.")
     return " ".join(parts)
+
+
+def _format_remaining_clock(seconds: float) -> str:
+    remaining = max(math.ceil(seconds), 1)
+    hours, remainder = divmod(remaining, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
 def create_status_callbacks(
@@ -45,9 +58,10 @@ def create_status_callbacks(
         next_ui_state = dict(previous)
 
         def update_if_changed(key: str, value: Any) -> Any:
-            if previous.get(key) == value:
+            snapshot = str(value) if isinstance(value, I18nData) else value
+            if previous.get(key) == snapshot:
                 return gr.skip()
-            next_ui_state[key] = value
+            next_ui_state[key] = snapshot
             return value
 
         def update_interactive_if_changed(
@@ -87,71 +101,73 @@ def create_status_callbacks(
             synthesis_voice = new_voice_slug
 
         service_ready = bool(models["qwen"] and models["whisper"])
-        status_lines = [
-            f"**{'Bereit' if service_ready else 'Modelle werden geladen'}**",
-            f"Qwen: `{models['qwen'] or 'nicht geladen'}`",
-            f"Whisper: `{models['whisper'] or 'nicht geladen'}`",
-        ]
+        app_status = ui_text_with_value(
+            "app.ready_models" if service_ready else "app.loading_models",
+            (
+                f"Qwen: `{models['qwen'] or '-'}` · "
+                f"Whisper: `{models['whisper'] or '-'}`"
+            ),
+        )
+        active_status = ""
         if active is not None:
-            kind = (
-                {
-                    "voice": "Stimmerstellung",
-                    "synthesis": "Sprachsynthese",
-                    "transcription": "Transkription",
-                }.get(active["kind"], "Auftrag")
-            )
-            phase = active.get("phase") or active["state"]
-            phase = {
-                "creating_voice": "Stimme wird erstellt",
-                "synthesizing": "Sprache wird synthetisiert",
-                "transcribing": "Audio wird transkribiert",
-            }.get(phase, str(phase).replace("_", " "))
-            progress = (
-                f"{active['completed']} / {active['total']} "
-                f"{'Schritte' if active['kind'] == 'voice' else 'Chunks'}"
-                if active["total"]
-                else (
-                    "wird verarbeitet"
-                    if active["kind"] == "transcription"
-                    else "wird vorbereitet"
+            kind = active["kind"]
+            state = active["state"]
+            if state == "cancel_requested":
+                key = f"app.active.{kind}_cancel"
+                active_status = ui_text(
+                    key if key in TRANSLATIONS["en"] else "app.active.other"
                 )
-            )
-            status_lines.append(
-                f"**Auftrag:** {kind} · {phase} · {progress}"
-            )
-        app_status = "  \n".join(status_lines)
+            elif state == "queued":
+                key = f"app.active.{kind}_preparing"
+                active_status = ui_text(
+                    key if key in TRANSLATIONS["en"] else "app.active.other"
+                )
+            elif kind == "voice":
+                active_status = ui_text_with_value(
+                    "app.active.voice_progress",
+                    f"{active['completed']}/{active['total'] or '?'}",
+                )
+            elif kind == "synthesis":
+                active_status = ui_text_with_value(
+                    "app.active.synthesis_progress",
+                    f"{active['completed']}/{active['total'] or '?'}",
+                )
+            elif kind == "transcription":
+                active_status = ui_text("app.active.transcription_progress")
+            else:
+                active_status = ui_text("app.active.other")
 
         voice_status = None
         synthesis_status = None
         transcription_status = None
         transcription_text = gr.skip()
         if catalog_error is not None:
-            voice_status = (
-                f"Stimmenprofil {html.escape(str(catalog_error))} ist ungueltig."
+            voice_status = ui_text_with_value(
+                "status.voice_catalog_invalid",
+                html.escape(str(catalog_error)),
             )
         if selected is not None and selected["kind"] == "voice":
             if selected["state"] == "completed":
                 result = selected["result"]
-                voice_status = (
-                    f"Stimme **{html.escape(result['name'])}** wurde erstellt."
+                voice_status = ui_text_with_value(
+                    "status.voice_created",
+                    f"**{html.escape(result['name'])}**",
                 )
             elif selected["state"] == "failed":
-                voice_status = (
-                    "Fehler bei der Stimmerstellung: "
-                    f"{html.escape(str(selected['error']))}"
+                voice_status = ui_text_with_value(
+                    "status.voice_failed",
+                    html.escape(str(selected["error"])),
                 )
             elif selected["state"] == "cancelled":
-                voice_status = "Stimmerstellung abgebrochen."
+                voice_status = ui_text("status.voice_cancelled")
             elif selected["state"] == "cancel_requested":
-                voice_status = (
-                    "Abbruch angefordert; der Worker wird beendet und neu geladen."
-                )
+                voice_status = ui_text("status.voice_cancel_requested")
             elif selected["state"] == "queued":
-                voice_status = "Stimme wird vorbereitet ..."
+                voice_status = ui_text("status.voice_queued")
             else:
-                voice_status = (
-                    f"Stimmerstellung laeuft: {selected['completed']} von "
-                    f"{selected['total'] or '?'} Schritten."
+                voice_status = ui_text_with_value(
+                    "status.voice_progress",
+                    f"{selected['completed']}/{selected['total'] or '?'}",
                 )
         elif selected is not None and selected["kind"] == "synthesis":
             if selected["state"] in {"completed", "failed", "cancelled"}:
@@ -166,28 +182,34 @@ def create_status_callbacks(
                     else:
                         links.append(
                             f"{filename}: "
-                            f"{html.escape(output.get('error', 'Fehlgeschlagen'))}"
+                            f"{html.escape(output.get('error', 'Failed'))}"
                         )
-                synthesis_status = (
-                    "Sprachsynthese abgeschlossen."
-                    if selected["state"] == "completed"
-                    else "Sprachsynthese abgebrochen."
-                    if selected["state"] == "cancelled"
-                    else (
-                        "Sprachsynthese fehlgeschlagen: "
-                        f"{html.escape(str(selected['error']))}"
+                if selected["state"] == "completed":
+                    synthesis_status = (
+                        ui_text_with_value(
+                            "status.synthesis_outputs",
+                            " · ".join(links),
+                        )
+                        if links
+                        else ui_text("status.synthesis_completed")
                     )
-                )
-                if links:
-                    synthesis_status += "\n\nAusgaben: " + " · ".join(links)
+                elif selected["state"] == "cancelled":
+                    synthesis_status = ui_text("status.synthesis_cancelled")
+                else:
+                    synthesis_status = ui_text_with_value(
+                        "status.synthesis_failed",
+                        html.escape(str(selected["error"])),
+                    )
             elif selected["state"] == "cancel_requested":
-                synthesis_status = (
-                    "Abbruch angefordert; der Worker wird beendet und neu geladen."
-                )
+                synthesis_status = ui_text("status.synthesis_cancel_requested")
             else:
-                synthesis_status = (
-                    f"Synthese laeuft: {selected['completed']} von "
-                    f"{selected['total'] or '?'} Chunks."
+                synthesis_status = ui_text_with_value(
+                    "status.synthesis_progress_waiting",
+                    (
+                        f"{selected['completed']}/{selected['total'] or '?'}"
+                        if selected["completed"] == 0
+                        else f"{selected['completed']}/{selected['total'] or '?'}"
+                    ),
                 )
         elif selected is not None and selected["kind"] == "transcription":
             transcription_text = ""
@@ -197,33 +219,29 @@ def create_status_callbacks(
                 language = result.get("language")
                 if isinstance(text, str):
                     transcription_text = text
-                    language_status = (
-                        f" (Sprache: `{html.escape(language)}`)"
-                        if isinstance(language, str) and language
-                        else ""
-                    )
                     transcription_status = (
-                        f"Transkription abgeschlossen{language_status}."
+                        ui_text_with_value(
+                            "status.transcription_language",
+                            f"`{html.escape(language)}`",
+                        )
+                        if isinstance(language, str) and language
+                        else ui_text("status.transcription_completed")
                     )
                 else:
-                    transcription_status = (
-                        "Transkription fehlgeschlagen: Whisper lieferte keinen Text."
-                    )
+                    transcription_status = ui_text("status.transcription_no_text")
             elif selected["state"] == "failed":
-                transcription_status = (
-                    "Transkription fehlgeschlagen: "
-                    f"{html.escape(str(selected['error']))}"
+                transcription_status = ui_text_with_value(
+                    "status.transcription_failed",
+                    html.escape(str(selected["error"])),
                 )
             elif selected["state"] == "cancelled":
-                transcription_status = "Transkription abgebrochen."
+                transcription_status = ui_text("status.transcription_cancelled")
             elif selected["state"] == "cancel_requested":
-                transcription_status = (
-                    "Abbruch angefordert; der Worker wird beendet und neu geladen."
-                )
+                transcription_status = ui_text("status.transcription_cancel_requested")
             elif selected["state"] == "queued":
-                transcription_status = "Transkription wird vorbereitet ..."
+                transcription_status = ui_text("status.transcription_queued")
             else:
-                transcription_status = "Transkription laeuft ..."
+                transcription_status = ui_text("status.transcription_progress")
 
         example_audio = None
         if preview_voice in profile_names:
@@ -253,6 +271,7 @@ def create_status_callbacks(
         current_job_id = current_job_id or ""
         job_id_update = update_if_changed("job_id", current_job_id)
         app_status_update = update_if_changed("app_status", app_status)
+        active_status_update = update_if_changed("active_status", active_status)
         voice_status_update = (
             update_if_changed("voice_status", voice_status)
             if voice_status is not None
@@ -267,22 +286,22 @@ def create_status_callbacks(
         create_button_update = update_interactive_if_changed(
             "can_create",
             can_create,
-            "Stimme erstellen",
+            ui_text("button.voice.create"),
         )
         cancel_button_update = update_interactive_if_changed(
             "can_cancel",
             active is not None,
-            "Auftrag abbrechen",
+            ui_text("button.cancel"),
         )
         synthesis_button_update = update_interactive_if_changed(
             "can_synthesize",
             can_synthesize,
-            "Text synthetisieren",
+            ui_text("button.synthesis"),
         )
         transcription_button_update = update_interactive_if_changed(
             "can_transcribe",
             can_transcribe,
-            "Transkribieren",
+            ui_text("button.transcribe"),
         )
         preview_dropdown_update = dropdown_update(
             "preview_voice",
@@ -315,20 +334,21 @@ def create_status_callbacks(
             transcription_status_update,
             transcription_text,
             transcription_button_update,
+            active_status_update,
         )
 
     async def cancel_voice_ui(job_id: str | None):
         if not job_id:
-            message = "Kein aktiver Auftrag."
+            message = ui_text("status.cancel.no_active_job")
             return message, message, message
         job = await app.state.jobs.request_cancel(job_id)
         if job is None:
-            message = "Auftrag nicht gefunden."
+            message = ui_text("status.cancel.not_found")
             return message, message, message
         if job["state"] in {"completed", "failed", "cancelled"}:
-            message = "Der Auftrag ist bereits beendet."
+            message = ui_text("status.cancel.already_finished")
             return message, message, message
-        message = "Abbruch angefordert; der Worker wird beendet und neu geladen."
+        message = ui_text("status.cancel.requested")
         return message, message, message
 
     def load_voice_example_ui(selected_voice: str | None) -> str | None:
@@ -351,7 +371,7 @@ def create_status_callbacks(
         preview_voice: str | None,
         synthesis_voice: str | None,
     ):
-        unchanged = (gr.skip(),) * 15
+        unchanged = (gr.skip(),) * 16
         if not job_id:
             yield unchanged
             return
@@ -378,17 +398,22 @@ def create_status_callbacks(
                     if isinstance(estimate, (int, float)):
                         refreshed = (
                             *refreshed[:3],
-                            refreshed[3]
-                            + " Geschaetzte Restzeit: ca. "
-                            + _format_remaining_time(estimate)
-                            + ".",
+                            ui_text_with_value(
+                                "status.synthesis_progress",
+                                (
+                                    f"{snapshot['completed']}/{snapshot['total']} · "
+                                    f"{_format_remaining_clock(estimate)}"
+                                ),
+                            ),
                             *refreshed[4:],
                         )
                     elif snapshot["completed"] == 0:
                         refreshed = (
                             *refreshed[:3],
-                            refreshed[3]
-                            + " Restzeit wird nach dem ersten Chunk berechnet.",
+                            ui_text_with_value(
+                                "status.synthesis_progress_waiting",
+                                f"{snapshot['completed']}/{snapshot['total']}",
+                            ),
                             *refreshed[4:],
                         )
                 if snapshot["state"] in TERMINAL_STATES:
@@ -401,7 +426,7 @@ def create_status_callbacks(
                     yield (*refreshed, library_refresh)
                     return
                 updates = [gr.skip()] * len(refreshed)
-                for index in (1, 2, 3, 5, 6, 7, 11, 13):
+                for index in (1, 2, 3, 5, 6, 7, 11, 13, 14):
                     updates[index] = refreshed[index]
                 yield (*updates, gr.skip())
         finally:

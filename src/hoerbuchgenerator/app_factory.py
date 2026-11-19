@@ -12,6 +12,7 @@ from hoerbuchgenerator.output_catalog import OutputCatalog
 from hoerbuchgenerator.synthesis_jobs import create_synthesis_job_handler
 from hoerbuchgenerator.transcription_jobs import create_transcription_job_handler
 from hoerbuchgenerator.ui import create_ui, create_ui_callbacks
+from hoerbuchgenerator.ui_translations import GRADIO_I18N
 from hoerbuchgenerator.voice_jobs import create_voice_job_handler
 from hoerbuchgenerator.voice_profiles import VoiceProfileService
 
@@ -88,4 +89,5 @@ def create_app(
         enable_monitoring=False,
         mcp_server=False,
         show_api=False,
+        i18n=GRADIO_I18N,
     )

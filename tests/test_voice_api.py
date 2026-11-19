@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import wave
 
 import gradio as gr
+from gradio.i18n import I18nData
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -15,6 +16,23 @@ from hoerbuchgenerator.main import create_app
 from hoerbuchgenerator.synthesis import MAX_SYNTHESIS_FILES, MAX_TEXT_BYTES
 from hoerbuchgenerator.ui import create_ui_callbacks
 from hoerbuchgenerator.ui_status import _format_remaining_time
+from hoerbuchgenerator.ui_translations import GRADIO_I18N, TRANSLATIONS
+
+
+def translated(key):
+    return str(GRADIO_I18N(key))
+
+
+def normalize_i18n(value):
+    if isinstance(value, I18nData):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: normalize_i18n(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return tuple(normalize_i18n(item) for item in value)
+    if isinstance(value, list):
+        return [normalize_i18n(item) for item in value]
+    return value
 
 
 def ui_callback(ui, name):
@@ -239,18 +257,20 @@ def test_gradio_submission_uses_shared_job_and_displays_created_example(tmp_path
 
     submitted, refreshed = asyncio.run(submit_and_refresh())
 
-    assert submitted[1] == "Stimmenauftrag angenommen."
-    assert submitted[2] == gr.update(value="Stimme erstellen", interactive=False)
-    assert submitted[3] == gr.update(value="Text synthetisieren", interactive=False)
+    assert str(submitted[1]) == translated("voice.accepted")
+    assert str(submitted[2]["value"]) == translated("button.voice.create")
+    assert submitted[2]["interactive"] is False
+    assert str(submitted[3]["value"]) == translated("button.synthesis")
+    assert submitted[3]["interactive"] is False
     assert refreshed[0] == submitted[0]
-    assert "Stimme **Teststimme** wurde erstellt." in refreshed[2]
+    assert refreshed[2] == translated("status.voice_created") + "**Teststimme**"
     assert refreshed[4] == str(tmp_path / "voices" / "test-voice" / "example.wav")
     assert refreshed[5]["interactive"] is True
-    assert refreshed[5]["value"] == "Stimme erstellen"
+    assert str(refreshed[5]["value"]) == translated("button.voice.create")
     assert refreshed[6]["interactive"] is False
-    assert refreshed[6]["value"] == "Auftrag abbrechen"
+    assert str(refreshed[6]["value"]) == translated("button.cancel")
     assert refreshed[7]["interactive"] is True
-    assert refreshed[7]["value"] == "Text synthetisieren"
+    assert str(refreshed[7]["value"]) == translated("button.synthesis")
     assert refreshed[8]["choices"] == [("Teststimme (de)", "test-voice")]
     assert refreshed[8]["value"] == "test-voice"
     assert refreshed[9]["choices"] == refreshed[8]["choices"]
@@ -327,65 +347,70 @@ def test_gradio_separates_synthesis_views_and_shares_top_status(tmp_path):
             ids.update(descendant_ids(child))
         return ids
 
-    assert [tab["props"]["label"] for tab in tab_components] == [
-        "Stimmsynthese",
-        "Sprachsynthese",
-        "Audio zu Text",
+    assert [str(tab["props"]["label"]) for tab in tab_components] == [
+        str(translated("voice.tab")),
+        str(translated("synthesis.tab")),
+        str(translated("transcription.tab")),
     ]
     voice_tab_ids = descendant_ids(tabs_node["children"][0])
     synthesis_tab_ids = descendant_ids(tabs_node["children"][1])
     transcription_tab_ids = descendant_ids(tabs_node["children"][2])
     voice_labels = {
-        components[component_id]["props"].get("label")
+        str(components[component_id]["props"].get("label"))
         for component_id in voice_tab_ids
     }
     synthesis_labels = {
-        components[component_id]["props"].get("label")
+        str(components[component_id]["props"].get("label"))
         for component_id in synthesis_tab_ids
     }
     transcription_labels = {
-        components[component_id]["props"].get("label")
+        str(components[component_id]["props"].get("label"))
         for component_id in transcription_tab_ids
     }
     assert {
-        "Stimmenname",
-        "Referenzaufnahme (WAV oder MP3)",
-        "Vorhandene Stimme",
-        "Beispielaudio",
+        str(translated("voice.name.label")),
+        str(translated("voice.reference.label")),
+        str(translated("voice.preview.label")),
+        str(translated("voice.example.label")),
     } <= voice_labels
     assert {
-        "Text",
-        "Ausgabename (bei direkter Texteingabe)",
-        "TXT-, PDF- oder EPUB-Dateien (optional)",
-        "Stimme",
-        "Sprache",
-        "Ausgabeformat",
+        str(translated("synthesis.text.label")),
+        str(translated("synthesis.name.label")),
+        str(translated("synthesis.files.label")),
+        str(translated("synthesis.voice.label")),
+        str(translated("synthesis.language.label")),
+        str(translated("synthesis.format.label")),
     } <= synthesis_labels
     assert {
-        "Audiodatei (WAV oder MP3)",
-        "Erkannter Text",
+        str(translated("transcription.audio.label")),
+        str(translated("transcription.result.label")),
     } <= transcription_labels
     notice = next(
         components[component_id]
         for component_id in voice_tab_ids
         if components[component_id]["type"] == "markdown"
-        and "Keine fremden Stimmen ohne Einwilligung"
-        in components[component_id]["props"].get("value", "")
+        and str(components[component_id]["props"].get("value"))
+        == str(translated("voice.consent"))
     )
-    notice_text = notice["props"]["value"]
-    assert "illegal" in notice_text
-    assert "Persoenlichkeitsrechte" in notice_text
-    assert "moralisch hoechst verwerflich" in notice_text
-    assert "ausdruecklich zugestimmt" in notice_text
-    assert "Oeffentlich zugaengliche Aufnahmen sind keine Einwilligung" in notice_text
+    german_notice = TRANSLATIONS["de"]["voice.consent"]
+    english_notice = TRANSLATIONS["en"]["voice.consent"]
+    assert "illegal" in german_notice
+    assert "Persoenlichkeitsrechte" in german_notice
+    assert "moralisch hoechst verwerflich" in german_notice
+    assert "ausdruecklich zugestimmt" in german_notice
+    assert "Oeffentlich zugaengliche Aufnahmen sind keine Einwilligung" in german_notice
+    assert "illegal" in english_notice
+    assert "explicitly consented" in english_notice
     name_field = next(
         component_id for component_id in voice_tab_ids
-        if components[component_id]["props"].get("label") == "Stimmenname"
+        if str(components[component_id]["props"].get("label"))
+        == str(translated("voice.name.label"))
     )
     create_button = next(
         component_id for component_id in voice_tab_ids
         if components[component_id]["type"] == "button"
-        and components[component_id]["props"].get("value") == "Stimme erstellen"
+        and str(components[component_id]["props"].get("value"))
+        == str(translated("button.voice.create"))
     )
     voice_children = tabs_node["children"][0]["children"]
 
@@ -405,7 +430,7 @@ def test_gradio_separates_synthesis_views_and_shares_top_status(tmp_path):
         component for component in components.values()
         if component["type"] == "markdown"
         and component["props"].get("value")
-        == "Modelle und Auftragsstatus werden geladen ..."
+        == str(translated("app.loading"))
     )
     status_row = next(
         node for node in config["layout"]["children"]
@@ -431,9 +456,9 @@ def test_gradio_synthesis_requires_selected_voice(tmp_path):
         )
     )
 
-    assert submitted == (
+    assert normalize_i18n(submitted) == (
         "",
-        "Bitte eine Stimme auswaehlen.",
+        translated("synthesis.voice_missing"),
         gr.skip(),
         gr.skip(),
         gr.skip(),
@@ -467,9 +492,9 @@ def test_gradio_synthesis_rejects_text_over_byte_limit(tmp_path):
         )
     )
 
-    assert submitted == (
+    assert normalize_i18n(submitted) == (
         "",
-        "Die Texteingabe ueberschreitet das Uploadlimit.",
+        translated("synthesis.text_too_large"),
         gr.skip(),
         gr.skip(),
         gr.skip(),
@@ -500,12 +525,9 @@ def test_gradio_synthesis_rejects_too_many_files_before_reading(tmp_path):
             "wav",
         )
     )
-    message = (
-        f"Es koennen maximal {MAX_SYNTHESIS_FILES} Dateien "
-        "gleichzeitig verarbeitet werden."
-    )
+    message = translated("synthesis.too_many_files") + str(MAX_SYNTHESIS_FILES)
 
-    assert submitted == ("", message, gr.skip(), gr.skip(), gr.skip())
+    assert normalize_i18n(submitted) == ("", message, gr.skip(), gr.skip(), gr.skip())
 
 
 def test_gradio_synthesis_checks_combined_file_size_before_reading(
@@ -546,9 +568,9 @@ def test_gradio_synthesis_checks_combined_file_size_before_reading(
             "wav",
         )
     )
-    message = "Die Eingabedateien ueberschreiten gemeinsam das Uploadlimit."
+    message = translated("synthesis.upload_too_large")
 
-    assert submitted == ("", message, gr.skip(), gr.skip(), gr.skip())
+    assert normalize_i18n(submitted) == ("", message, gr.skip(), gr.skip(), gr.skip())
 
 
 def test_gradio_synthesis_reports_unreadable_text_file(tmp_path):
@@ -577,9 +599,9 @@ def test_gradio_synthesis_reports_unreadable_text_file(tmp_path):
         )
     )
 
-    assert submitted == (
+    assert normalize_i18n(submitted) == (
         "",
-        "Eine TXT-Datei konnte nicht gelesen werden.",
+        translated("synthesis.file_check_failed"),
         gr.skip(),
         gr.skip(),
         gr.skip(),
@@ -637,12 +659,12 @@ def test_gradio_synthesis_preserves_uploaded_file_order_and_content(tmp_path):
         )
     )
 
-    assert submitted == (
+    assert normalize_i18n(submitted) == (
         "job-123",
-        "Syntheseauftrag angenommen.",
-        gr.update(value="Text synthetisieren", interactive=False),
-        gr.update(value="Stimme erstellen", interactive=False),
-        gr.update(value="Transkribieren", interactive=False),
+        translated("synthesis.accepted"),
+        gr.update(value=translated("button.synthesis"), interactive=False),
+        gr.update(value=translated("button.voice.create"), interactive=False),
+        gr.update(value=translated("button.transcribe"), interactive=False),
     )
     assert captured == {
         "items": [
@@ -666,7 +688,8 @@ def test_gradio_refresh_reports_invalid_voice_profiles(tmp_path):
         ui_callback(ui, "refresh_voice_ui")("", None, None, {})
     )
 
-    assert "Stimmenprofil broken-voice ist ungueltig." in refreshed[2]
+    assert refreshed[2].startswith(str(translated("status.voice_catalog_invalid")))
+    assert refreshed[2].endswith("broken-voice")
     assert refreshed[8]["choices"] == []
     assert refreshed[8]["value"] is None
     assert refreshed[9]["choices"] == []
@@ -689,8 +712,8 @@ def test_gradio_refresh_shows_progress_and_skips_unchanged_updates(tmp_path):
 
     refreshed = asyncio.run(refresh_active_job())
 
-    assert "1 / 3 Chunks" in refreshed[1]
-    assert "1 von 3 Chunks" in refreshed[3]
+    assert refreshed[14] == translated("app.active.synthesis_progress") + "1/3"
+    assert refreshed[3] == translated("status.synthesis_progress_waiting") + "1/3"
     assert refreshed[5]["interactive"] is False
     assert refreshed[6]["interactive"] is True
     assert refreshed[7]["interactive"] is False
@@ -720,7 +743,9 @@ def test_gradio_voice_refresh_shows_creation_progress(tmp_path):
 
     refreshed = asyncio.run(refresh_active_voice_job())
 
-    assert "Stimmerstellung laeuft: 0 von 1 Schritten." in refreshed[2]
+    assert refreshed[2] == (
+        translated("status.voice_progress") + "0/1"
+    )
 
 
 def test_gradio_streams_job_updates_and_refreshes_output_library_on_success(tmp_path):
@@ -758,9 +783,11 @@ def test_gradio_streams_job_updates_and_refreshes_output_library_on_success(tmp_
     job, updates = asyncio.run(exercise())
 
     assert len(updates) == 1
-    assert "Sprachsynthese abgeschlossen." in updates[0][3]
-    assert "[chapter.wav](/api/v1/output/chapter.wav)" in updates[0][3]
-    assert updates[0][14] == job["id"]
+    assert updates[0][3] == (
+        translated("status.synthesis_outputs")
+        + "[chapter.wav](/api/v1/output/chapter.wav)"
+    )
+    assert updates[0][15] == job["id"]
 
 
 def test_gradio_job_stream_delivers_progress_and_failure(tmp_path):
@@ -799,19 +826,19 @@ def test_gradio_job_stream_delivers_progress_and_failure(tmp_path):
 
     initial, waiting, progress, failed, subscribers = asyncio.run(exercise())
 
-    assert "Synthese laeuft: 0 von ? Chunks." in initial[3]
-    assert "Restzeit wird nach dem ersten Chunk berechnet." in waiting[3]
-    assert "2 von 3 Chunks." in progress[3]
-    assert "Geschaetzte Restzeit: ca. 2 Min. 6 Sek." in progress[3]
-    assert "Sprachsynthese fehlgeschlagen: worker failed" in failed[3]
-    assert "Restzeit" not in failed[3]
-    assert progress[5]["value"] == failed[5]["value"] == "Stimme erstellen"
-    assert progress[7]["value"] == failed[7]["value"] == "Text synthetisieren"
+    assert initial[3] == translated("status.synthesis_progress_waiting") + "0/?"
+    assert waiting[3] == translated("status.synthesis_progress_waiting") + "0/3"
+    assert progress[3] == (
+        translated("status.synthesis_progress") + "2/3 · 00:02:06"
+    )
+    assert failed[3] == translated("status.synthesis_failed") + "worker failed"
+    assert str(progress[5]["value"]) == str(failed[5]["value"]) == translated("button.voice.create")
+    assert str(progress[7]["value"]) == str(failed[7]["value"]) == translated("button.synthesis")
     assert initial[6]["interactive"] is True
     assert failed[5]["interactive"] is True
     assert failed[6]["interactive"] is False
     assert failed[7]["interactive"] is True
-    assert failed[14] == gr.skip()
+    assert failed[14] == ""
     assert subscribers == {}
 
 
@@ -838,7 +865,7 @@ def test_gradio_job_stream_without_job_preserves_all_outputs(tmp_path):
     async def exercise():
         return [update async for update in stream("", None, None)]
 
-    assert asyncio.run(exercise()) == [(gr.skip(),) * 15]
+    assert asyncio.run(exercise()) == [(gr.skip(),) * 16]
 
 
 def test_gradio_has_no_timer_and_streams_each_job_type(tmp_path):
@@ -854,7 +881,7 @@ def test_gradio_has_no_timer_and_streams_each_job_type(tmp_path):
         component
         for component in config["components"]
         if component["type"] == "tabitem"
-        and component["props"].get("label") == "Sprachsynthese"
+        and str(component["props"].get("label")) == str(translated("synthesis.tab"))
     )
     assert synthesis_tab["props"]["render_children"] is True
     output_refresh = next(
@@ -900,7 +927,7 @@ def test_gradio_submission_respects_shared_busy_job_slot(tmp_path):
     submitted = asyncio.run(submit_while_busy())
 
     assert submitted[0] == ""
-    assert submitted[1] == "Stimme konnte nicht gestartet werden: busy"
+    assert str(submitted[1]) == translated("error.busy")
     assert submitted[2] == gr.skip()
     assert submitted[3] == gr.skip()
     assert submitted[4] == gr.skip()

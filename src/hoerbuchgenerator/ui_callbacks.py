@@ -1,4 +1,5 @@
 import asyncio
+import html
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -13,9 +14,32 @@ from hoerbuchgenerator.document_extraction import (
 )
 from hoerbuchgenerator.synthesis import MAX_SYNTHESIS_FILES, MAX_TEXT_BYTES
 from hoerbuchgenerator.ui_status import create_status_callbacks
+from hoerbuchgenerator.ui_translations import (
+    TRANSLATIONS,
+    ui_text,
+    ui_text_with_value,
+)
 
 
 logger = logging.getLogger(__name__)
+
+
+def _localized_http_error(error: HTTPException, context_key: str):
+    detail = error.detail
+    if not isinstance(detail, dict):
+        return ui_text_with_value(
+            context_key,
+            html.escape(str(detail or "")),
+        )
+    code = detail.get("code")
+    key = f"error.{code}" if isinstance(code, str) else ""
+    message = detail.get("message")
+    if code == "invalid_voice_name" and isinstance(message, str):
+        return ui_text_with_value(key, html.escape(message))
+    if key in TRANSLATIONS["en"]:
+        return ui_text(key)
+    diagnostic = message if isinstance(message, str) else str(code or "")
+    return ui_text_with_value(context_key, html.escape(diagnostic))
 
 
 def create_ui_callbacks(
@@ -28,10 +52,10 @@ def create_ui_callbacks(
 ) -> tuple[Callable[..., Any], ...]:
     async def submit_voice_ui(audio_path: str | None, name: str):
         if not audio_path:
-            message = "Bitte zuerst eine WAV- oder MP3-Datei hochladen."
+            message = ui_text("voice.upload_missing")
             return "", message, gr.skip(), gr.skip(), gr.skip()
         if not isinstance(name, str) or not name.strip():
-            message = "Bitte einen Namen fuer die Stimme eingeben."
+            message = ui_text("voice.name_missing")
             return "", message, gr.skip(), gr.skip(), gr.skip()
 
         try:
@@ -45,20 +69,18 @@ def create_ui_callbacks(
                     read_chunk,
                 )
         except HTTPException as error:
-            detail = error.detail
-            message = detail.get("message", detail.get("code", "Unbekannter Fehler"))
-            message = f"Stimme konnte nicht gestartet werden: {message}"
+            message = _localized_http_error(error, "voice.start_failed")
             return "", message, gr.skip(), gr.skip(), gr.skip()
         except OSError:
             logger.exception("Gradio-Stimmenupload konnte nicht gelesen werden")
-            message = "Die hochgeladene Audiodatei ist nicht lesbar."
+            message = ui_text("voice.file_unreadable")
             return "", message, gr.skip(), gr.skip(), gr.skip()
         return (
             accepted["id"],
-            "Stimmenauftrag angenommen.",
-            gr.update(value="Stimme erstellen", interactive=False),
-            gr.update(value="Text synthetisieren", interactive=False),
-            gr.update(value="Transkribieren", interactive=False),
+            ui_text("voice.accepted"),
+            gr.update(value=ui_text("button.voice.create"), interactive=False),
+            gr.update(value=ui_text("button.synthesis"), interactive=False),
+            gr.update(value=ui_text("button.transcribe"), interactive=False),
         )
 
     async def submit_synthesis_ui(
@@ -72,12 +94,12 @@ def create_ui_callbacks(
         items: list[SynthesisInput] = []
         if text and text.strip():
             if not output_name or not output_name.strip():
-                message = "Bitte einen Ausgabenamen fuer den Text eingeben."
+                message = ui_text("synthesis.name_missing")
                 return "", message, gr.skip(), gr.skip(), gr.skip()
 
             encoded = text.encode("utf-8")
             if len(encoded) > MAX_TEXT_BYTES:
-                message = "Die Texteingabe ueberschreitet das Uploadlimit."
+                message = ui_text("synthesis.text_too_large")
                 return "", message, gr.skip(), gr.skip(), gr.skip()
             offset = 0
 
@@ -97,27 +119,27 @@ def create_ui_callbacks(
         elif uploaded_files:
             if len(uploaded_files) > MAX_SYNTHESIS_FILES:
                 message = (
-                    f"Es koennen maximal {MAX_SYNTHESIS_FILES} Dateien "
-                    "gleichzeitig verarbeitet werden."
+                    ui_text("synthesis.too_many_files")
+                    + str(MAX_SYNTHESIS_FILES)
                 )
                 return "", message, gr.skip(), gr.skip(), gr.skip()
             total_upload_bytes = 0
             file_paths = [Path(file_path) for file_path in uploaded_files]
             for path in file_paths:
                 if path.suffix.lower() not in SUPPORTED_SYNTHESIS_INPUTS:
-                    message = "Erlaubt sind nur TXT-, PDF- und EPUB-Dateien."
+                    message = ui_text("synthesis.unsupported_files")
                     return "", message, gr.skip(), gr.skip(), gr.skip()
                 try:
                     total_upload_bytes += path.stat().st_size
                 except OSError:
                     logger.exception(
-                        "Gradio-Textdatei %s konnte nicht geprueft werden",
+                        "Gradio-Eingabedatei %s konnte nicht geprueft werden",
                         path.name,
                     )
-                    message = "Eine TXT-Datei konnte nicht gelesen werden."
+                    message = ui_text("synthesis.file_check_failed")
                     return "", message, gr.skip(), gr.skip(), gr.skip()
             if total_upload_bytes > MAX_TEXT_BYTES:
-                message = "Die Eingabedateien ueberschreiten gemeinsam das Uploadlimit."
+                message = ui_text("synthesis.upload_too_large")
                 return "", message, gr.skip(), gr.skip(), gr.skip()
 
             for path in file_paths:
@@ -125,10 +147,10 @@ def create_ui_callbacks(
                     encoded = await asyncio.to_thread(path.read_bytes)
                 except OSError:
                     logger.exception(
-                        "Gradio-Textdatei %s konnte nicht gelesen werden",
+                        "Gradio-Eingabedatei %s konnte nicht gelesen werden",
                         path.name,
                     )
-                    message = "Eine TXT-Datei konnte nicht gelesen werden."
+                    message = ui_text("synthesis.file_unreadable")
                     return "", message, gr.skip(), gr.skip(), gr.skip()
                 offset = [0]
 
@@ -149,19 +171,16 @@ def create_ui_callbacks(
                     )
                 )
         else:
-            message = (
-                "Bitte Text eingeben oder mindestens eine TXT-, PDF- oder "
-                "EPUB-Datei hochladen."
-            )
+            message = ui_text("synthesis.no_input")
             return "", message, gr.skip(), gr.skip(), gr.skip()
         if not voice:
-            message = "Bitte eine Stimme auswaehlen."
+            message = ui_text("synthesis.voice_missing")
             return "", message, gr.skip(), gr.skip(), gr.skip()
 
         try:
             selected_language = (
                 language
-                if language and language != "Automatisch aus Stimme"
+                if language and language not in {"auto", "Automatisch aus Stimme"}
                 else None
             )
             accepted = await accept_synthesis(
@@ -171,23 +190,21 @@ def create_ui_callbacks(
                 output_format,
             )
         except HTTPException as error:
-            detail = error.detail
-            message = detail.get("message", detail.get("code", "Unbekannter Fehler"))
-            message = f"Synthese konnte nicht gestartet werden: {message}"
+            message = _localized_http_error(error, "synthesis.start_failed")
             return "", message, gr.skip(), gr.skip(), gr.skip()
         return (
             accepted["id"],
-            "Syntheseauftrag angenommen.",
-            gr.update(value="Text synthetisieren", interactive=False),
-            gr.update(value="Stimme erstellen", interactive=False),
-            gr.update(value="Transkribieren", interactive=False),
+            ui_text("synthesis.accepted"),
+            gr.update(value=ui_text("button.synthesis"), interactive=False),
+            gr.update(value=ui_text("button.voice.create"), interactive=False),
+            gr.update(value=ui_text("button.transcribe"), interactive=False),
         )
 
     async def submit_transcription_ui(audio_path: str | None):
         if not audio_path:
             return (
                 "",
-                "Bitte zuerst eine WAV- oder MP3-Datei hochladen.",
+                ui_text("transcription.upload_missing"),
                 gr.skip(),
                 gr.skip(),
                 gr.skip(),
@@ -196,7 +213,7 @@ def create_ui_callbacks(
         if accept_transcription is None:
             return (
                 "",
-                "Whisper-Transkription ist nicht verfuegbar.",
+                ui_text("transcription.unavailable"),
                 gr.skip(),
                 gr.skip(),
                 gr.skip(),
@@ -213,24 +230,9 @@ def create_ui_callbacks(
                     read_chunk,
                 )
         except HTTPException as error:
-            detail = error.detail
-            code = detail.get("code") if isinstance(detail, dict) else None
-            messages = {
-                "busy": "Ein anderer Auftrag laeuft bereits.",
-                "empty_audio": "Die Audiodatei ist leer.",
-                "upload_too_large": "Die Audiodatei ueberschreitet das Uploadlimit.",
-                "unsupported_audio_format": "Erlaubt sind nur WAV- und MP3-Dateien.",
-                "voice_service_not_initialized": "Whisper ist noch nicht bereit.",
-                "whisper_not_available": "Whisper-Transkription ist nicht verfuegbar.",
-            }
-            message = (
-                detail.get("message")
-                if isinstance(detail, dict)
-                else None
-            ) or messages.get(code, code or "Unbekannter Fehler")
             return (
                 "",
-                f"Transkription konnte nicht gestartet werden: {message}",
+                _localized_http_error(error, "transcription.start_failed"),
                 gr.skip(),
                 gr.skip(),
                 gr.skip(),
@@ -240,7 +242,7 @@ def create_ui_callbacks(
             logger.exception("Gradio-Audioupload konnte nicht gelesen werden")
             return (
                 "",
-                "Die hochgeladene Audiodatei ist nicht lesbar.",
+                ui_text("transcription.file_unreadable"),
                 gr.skip(),
                 gr.skip(),
                 gr.skip(),
@@ -248,11 +250,11 @@ def create_ui_callbacks(
             )
         return (
             accepted["id"],
-            "Transkriptionsauftrag angenommen.",
+            ui_text("transcription.accepted"),
             "",
-            gr.update(value="Transkribieren", interactive=False),
-            gr.update(value="Stimme erstellen", interactive=False),
-            gr.update(value="Text synthetisieren", interactive=False),
+            gr.update(value=ui_text("button.transcribe"), interactive=False),
+            gr.update(value=ui_text("button.voice.create"), interactive=False),
+            gr.update(value=ui_text("button.synthesis"), interactive=False),
         )
 
     (

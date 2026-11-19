@@ -9,7 +9,7 @@ description = "Offline web application for voice cloning and audiobook synthesis
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115,<1",
-    "gradio>=5.20,<6",
+    "gradio>=5.50,<6",
     "pdfplumber>=0.11.9,<0.11.10",
     "python-multipart>=0.0.20,<1",
     "uvicorn[standard]>=0.34,<1",

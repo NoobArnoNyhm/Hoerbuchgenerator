@@ -4,7 +4,13 @@ from typing import Any
 import gradio as gr
 
 from hoerbuchgenerator.ui_callbacks import create_ui_callbacks as create_ui_callbacks
+from hoerbuchgenerator.ui_language import (
+    LANGUAGE_BOOTSTRAP_SCRIPT,
+    LANGUAGE_CONTROL_CSS,
+    LANGUAGE_CONTROL_HTML,
+)
 from hoerbuchgenerator.ui_outputs import OUTPUT_LIBRARY_HTML, OUTPUT_LIBRARY_REFRESH_JS
+from hoerbuchgenerator.ui_translations import ui_text
 from hoerbuchgenerator.voice_profiles import QWEN_LANGUAGES
 
 
@@ -17,103 +23,113 @@ def create_ui(
     stream_job: Callable[..., Any],
     submit_transcription: Callable[..., Any],
 ) -> gr.Blocks:
-    with gr.Blocks(title="Hoerbuchgenerator", analytics_enabled=False) as ui:
-        gr.Markdown("# Hoerbuchgenerator")
+    with gr.Blocks(
+        title=ui_text("app.title"),
+        analytics_enabled=False,
+        css=LANGUAGE_CONTROL_CSS,
+        head=LANGUAGE_BOOTSTRAP_SCRIPT,
+    ) as ui:
+        gr.Markdown(ui_text("app.heading"))
         with gr.Row():
-            status = gr.Markdown("Modelle und Auftragsstatus werden geladen ...")
+            status = gr.Markdown(ui_text("app.loading"))
+            active_job_status = gr.Markdown()
             with gr.Column(scale=0, min_width=180):
-                cancel_button = gr.Button("Auftrag abbrechen", interactive=False)
+                cancel_button = gr.Button(
+                    ui_text("button.cancel"),
+                    interactive=False,
+                )
         job_id = gr.State("")
         ui_state = gr.State({})
         with gr.Tabs():
-            with gr.Tab("Stimmsynthese"):
-                gr.Markdown("### Neue Stimme erstellen")
+            with gr.Tab(ui_text("voice.tab")):
+                gr.Markdown(ui_text("voice.heading"))
                 with gr.Row():
                     voice_name = gr.Textbox(
-                        label="Stimmenname",
-                        placeholder="Zum Beispiel: Meine Stimme",
+                        label=ui_text("voice.name.label"),
+                        placeholder=ui_text("voice.name.placeholder"),
                         max_length=120,
                     )
                     voice_audio = gr.File(
-                        label="Referenzaufnahme (WAV oder MP3)",
+                        label=ui_text("voice.reference.label"),
                         file_types=[".wav", ".mp3"],
                         type="filepath",
                     )
-                gr.Markdown(
-                    "**Achtung: Keine fremden Stimmen ohne Einwilligung verwenden!**\n\n"
-                    "Das Klonen und Verwenden einer fremden Stimme ohne Einwilligung "
-                    "kann illegal sein und Persoenlichkeitsrechte verletzen. "
-                    "Die Nutzung gegen den Willen der betroffenen Person ist "
-                    "moralisch hoechst verwerflich. Verwende ausschliesslich deine "
-                    "eigene Stimme oder Stimmen von Personen, die dem Klonen und "
-                    "der beabsichtigten Nutzung ausdruecklich zugestimmt haben. "
-                    "Oeffentlich zugaengliche Aufnahmen sind keine Einwilligung."
+                gr.Markdown(ui_text("voice.consent"))
+                create_button = gr.Button(
+                    ui_text("button.voice.create"),
+                    variant="primary",
                 )
-                create_button = gr.Button("Stimme erstellen", variant="primary")
-                voice_status = gr.Markdown("Noch kein Stimmsyntheseauftrag.")
-                gr.Markdown("### Vorhandene Stimmen")
+                voice_status = gr.Markdown(ui_text("voice.idle"))
+                gr.Markdown(ui_text("voice.list.heading"))
                 preview_voice = gr.Dropdown(
-                    label="Vorhandene Stimme",
+                    label=ui_text("voice.preview.label"),
                     choices=[],
                     value=None,
                 )
                 example = gr.Audio(
-                    label="Beispielaudio",
+                    label=ui_text("voice.example.label"),
                     type="filepath",
                     interactive=False,
                 )
-            with gr.Tab("Sprachsynthese", render_children=True):
-                gr.Markdown("### Text oder Dateien synthetisieren")
-                synthesis_text = gr.Textbox(label="Text", lines=8)
+            with gr.Tab(ui_text("synthesis.tab"), render_children=True):
+                gr.Markdown(ui_text("synthesis.heading"))
+                synthesis_text = gr.Textbox(
+                    label=ui_text("synthesis.text.label"),
+                    lines=8,
+                )
                 synthesis_name = gr.Textbox(
-                    label="Ausgabename (bei direkter Texteingabe)"
+                    label=ui_text("synthesis.name.label")
                 )
                 synthesis_files = gr.File(
-                    label="TXT-, PDF- oder EPUB-Dateien (optional)",
+                    label=ui_text("synthesis.files.label"),
                     file_types=[".txt", ".pdf", ".epub"],
                     file_count="multiple",
                     type="filepath",
                 )
                 with gr.Row():
                     synthesis_voice = gr.Dropdown(
-                        label="Stimme",
+                        label=ui_text("synthesis.voice.label"),
                         choices=[],
                         value=None,
                     )
                     synthesis_language = gr.Dropdown(
-                        label="Sprache",
-                        choices=["Automatisch aus Stimme"] + sorted(QWEN_LANGUAGES),
-                        value="Automatisch aus Stimme",
+                        label=ui_text("synthesis.language.label"),
+                        choices=[
+                            (ui_text("synthesis.language.auto"), "auto"),
+                            *[(language, language) for language in sorted(QWEN_LANGUAGES)],
+                        ],
+                        value="auto",
                     )
                     synthesis_format = gr.Dropdown(
-                        label="Ausgabeformat",
+                        label=ui_text("synthesis.format.label"),
                         choices=["mp3", "wav"],
                         value="mp3",
                     )
                 synthesis_button = gr.Button(
-                    "Text synthetisieren",
+                    ui_text("button.synthesis"),
                     variant="primary",
                 )
-                synthesis_status = gr.Markdown("Noch kein Sprachsyntheseauftrag.")
+                synthesis_status = gr.Markdown(ui_text("synthesis.idle"))
                 gr.HTML(OUTPUT_LIBRARY_HTML, padding=False)
-            with gr.Tab("Audio zu Text"):
-                gr.Markdown("### Audio mit Whisper transkribieren")
+            with gr.Tab(ui_text("transcription.tab")):
+                gr.Markdown(ui_text("transcription.heading"))
                 transcription_audio = gr.File(
-                    label="Audiodatei (WAV oder MP3)",
+                    label=ui_text("transcription.audio.label"),
                     file_types=[".wav", ".mp3"],
                     type="filepath",
                 )
                 transcription_button = gr.Button(
-                    "Transkribieren",
+                    ui_text("button.transcribe"),
                     variant="primary",
                 )
                 transcription_status = gr.Markdown(
-                    "Noch kein Transkriptionsauftrag."
+                    ui_text("transcription.idle")
                 )
                 transcription_text = gr.Textbox(
-                    label="Erkannter Text",
+                    label=ui_text("transcription.result.label"),
                     lines=12,
                 )
+        gr.HTML(LANGUAGE_CONTROL_HTML)
         output_refresh_signal = gr.Textbox(value="", visible=False)
         status_outputs = [
             job_id,
@@ -130,6 +146,7 @@ def create_ui(
             transcription_status,
             transcription_text,
             transcription_button,
+            active_job_status,
         ]
         stream_outputs = [*status_outputs, output_refresh_signal]
         stream_inputs = [job_id, preview_voice, synthesis_voice]

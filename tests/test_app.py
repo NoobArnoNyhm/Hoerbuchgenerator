@@ -4,8 +4,10 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
+from hoerbuchgenerator import app_factory
 from hoerbuchgenerator.main import create_app
 from hoerbuchgenerator.qwen import QWEN_REQUIRED_FILES
+from hoerbuchgenerator.ui_translations import GRADIO_I18N
 from hoerbuchgenerator.whisper import WHISPER_REQUIRED_FILES
 
 
@@ -46,16 +48,16 @@ def test_gradio_ui_is_mounted_separately_and_hidden_from_api_schema():
     mounted_ui = next(route.app for route in app.routes if route.path == "/ui")
     blocks = mounted_ui.get_blocks()
     labels = {
-        component.get("props", {}).get("label")
+        str(component.get("props", {}).get("label"))
         for component in blocks.config["components"]
     }
 
     assert blocks.api_open is False
-    assert "Text" in labels
-    assert "TXT-, PDF- oder EPUB-Dateien (optional)" in labels
-    assert "Audiodatei (WAV oder MP3)" in labels
-    assert "Erkannter Text" in labels
-    assert "Stimme" in labels
+    assert str(GRADIO_I18N("synthesis.text.label")) in labels
+    assert str(GRADIO_I18N("synthesis.files.label")) in labels
+    assert str(GRADIO_I18N("transcription.audio.label")) in labels
+    assert str(GRADIO_I18N("transcription.result.label")) in labels
+    assert str(GRADIO_I18N("synthesis.voice.label")) in labels
     assert any(
         function.fn.__name__ == "submit_synthesis_ui"
         for function in blocks.fns.values()
@@ -69,16 +71,23 @@ def test_gradio_ui_is_mounted_separately_and_hidden_from_api_schema():
         for function in blocks.fns.values()
     )
     component_ids = {
-        component.get("props", {}).get("label"): component["id"]
+        str(component.get("props", {}).get("label")): component["id"]
         for component in blocks.config["components"]
     }
     preview_binding = next(
         dependency
         for dependency in blocks.config["dependencies"]
-        if (component_ids["Vorhandene Stimme"], "change") in dependency["targets"]
+        if (
+            component_ids[str(GRADIO_I18N("voice.preview.label"))],
+            "change",
+        ) in dependency["targets"]
     )
-    assert preview_binding["inputs"] == [component_ids["Vorhandene Stimme"]]
-    assert preview_binding["outputs"] == [component_ids["Beispielaudio"]]
+    assert preview_binding["inputs"] == [
+        component_ids[str(GRADIO_I18N("voice.preview.label"))]
+    ]
+    assert preview_binding["outputs"] == [
+        component_ids[str(GRADIO_I18N("voice.example.label"))]
+    ]
     assert "/api/v1/status" in app.openapi()["paths"]
     assert "/api/v1/voices" in app.openapi()["paths"]
     assert "/api/v1/voices/{slug}/example" in app.openapi()["paths"]
@@ -86,6 +95,19 @@ def test_gradio_ui_is_mounted_separately_and_hidden_from_api_schema():
     assert "/api/v1/synthesis/files" in app.openapi()["paths"]
     assert "/api/v1/output/{name}" in app.openapi()["paths"]
     assert not any(path.startswith("/ui") for path in app.openapi()["paths"])
+
+
+def test_gradio_mount_receives_the_two_locale_catalog(monkeypatch):
+    captured = {}
+
+    def mount(app, blocks, **kwargs):
+        captured.update(kwargs)
+        return app
+
+    monkeypatch.setattr(app_factory.gr, "mount_gradio_app", mount)
+    app_factory.create_app()
+
+    assert captured["i18n"] is GRADIO_I18N
 
 
 def test_startup_creates_persistent_data_directories(tmp_path):

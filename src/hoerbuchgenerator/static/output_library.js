@@ -1,172 +1,208 @@
-let current = null;
+const LIBRARY_URL = "/api/v1/output";
+const root = document.querySelector("#output-library");
+let currentLibrary = null;
 
-async function request(url, options = {}) {
-    const response = await fetch(url, {cache: "no-store", ...options});
-    if (!response.ok) {
-        const body = await response.json();
-        const error = new Error(body.detail?.message || `HTTP ${response.status}`);
-        error.status = response.status;
-        throw error;
-    }
-    return response.status === 204 ? null : response.json();
-}
+const localeObserver = new MutationObserver(() => currentLibrary?.setLocale());
+localeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
 
-function createLibrary(root) {
-    const list = root.querySelector(".output-list");
-    const status = root.querySelector(".output-status");
-    const empty = root.querySelector(".output-empty");
-    const dialog = root.querySelector("dialog");
-    const dialogError = root.querySelector(".output-dialog-error");
-    const cancel = root.querySelector(".output-cancel");
-    const confirm = root.querySelector(".output-confirm");
+function createLibrary(libraryRoot) {
+    const list = libraryRoot.querySelector(".output-list");
+    const status = libraryRoot.querySelector(".output-status");
+    const empty = libraryRoot.querySelector(".output-empty");
+    const dialog = libraryRoot.querySelector("dialog");
+    const dialogName = libraryRoot.querySelector(".output-delete-name");
+    const dialogError = libraryRoot.querySelector(".output-dialog-error");
+    const cancelButton = libraryRoot.querySelector(".output-cancel");
+    const confirmButton = libraryRoot.querySelector(".output-confirm");
+    const translations = JSON.parse(libraryRoot.dataset.translations);
     const rows = new Map();
+    let locale = "de";
     let selected = null;
-    let deleting = false;
     let inFlight = null;
 
-    function showError(message) {
-        status.textContent = message;
-        status.classList.add("output-error");
-        status.setAttribute("role", "alert");
+    function translate(key) {
+        return translations[locale][key] ?? key;
+    }
+
+    function displayError(error) {
+        return error.code && translations[locale][`error.${error.code}`]
+            ? translate(`error.${error.code}`)
+            : error.message;
+    }
+
+    function applyRowLocale(row, file) {
+        row.querySelector("audio").setAttribute(
+            "aria-label",
+            translate("output.audio_aria_prefix") + file.name,
+        );
+        const download = row.querySelector(".output-download");
+        download.textContent = translate("output.download");
+        download.setAttribute("aria-label", file.name + translate("output.download.aria_suffix"));
+        const remove = row.querySelector(".output-remove");
+        remove.textContent = translate("output.delete");
+        remove.setAttribute("aria-label", file.name + translate("output.delete.aria_suffix"));
+        const playbackError = row.querySelector(".output-error");
+        if (playbackError.textContent) {
+            playbackError.textContent = translate("output.playback_error");
+        }
+    }
+
+    function setLocale() {
+        locale = document.documentElement.lang === "en" ? "en" : "de";
+        libraryRoot.querySelectorAll("[data-i18n-key]").forEach((element) => {
+            element.textContent = translate(element.dataset.i18nKey);
+        });
+        for (const [row, file] of rows) {
+            applyRowLocale(row, file);
+        }
+        libraryRoot.style.visibility = "visible";
     }
 
     function createRow(file) {
-        const row = document.createElement("div");
+        const row = document.createElement("article");
         row.className = "output-row";
-        const name = document.createElement("span");
+        row.dataset.name = file.name;
+
+        const name = document.createElement("strong");
         name.className = "output-name";
         name.textContent = file.name;
+
         const player = document.createElement("div");
         player.className = "output-player";
         const audio = document.createElement("audio");
         audio.controls = true;
         audio.preload = "none";
         audio.src = file.url;
-        audio.setAttribute("aria-label", `Hoerbuch ${file.name}`);
-        const playbackError = document.createElement("p");
+        const playbackError = document.createElement("span");
         playbackError.className = "output-error";
         playbackError.setAttribute("role", "alert");
-        playbackError.hidden = true;
         audio.addEventListener("error", () => {
-            playbackError.textContent = "Audio kann nicht wiedergegeben werden. Download und Loeschen bleiben verfuegbar.";
-            playbackError.hidden = false;
+            playbackError.textContent = translate("output.playback_error");
         });
         player.append(audio, playbackError);
+
         const download = document.createElement("a");
-        download.className = "output-button";
-        download.textContent = "Herunterladen";
+        download.className = "output-button output-download";
         download.href = file.url;
         download.download = file.name;
-        download.setAttribute("aria-label", `${file.name} herunterladen`);
+
         const remove = document.createElement("button");
+        remove.className = "output-button output-remove";
         remove.type = "button";
-        remove.className = "output-button";
-        remove.textContent = "Loeschen";
-        remove.setAttribute("aria-label", `${file.name} loeschen`);
-        remove.addEventListener("click", () => {
-            selected = Object.freeze({...file});
-            root.querySelector(".output-delete-name").textContent = selected.name;
-            dialogError.textContent = "";
-            confirm.disabled = false;
-            dialog.showModal();
-            cancel.focus();
-        });
+        remove.addEventListener("click", () => openDeleteDialog(file));
+
         row.append(name, player, download, remove);
+        rows.set(row, file);
+        applyRowLocale(row, file);
         return row;
     }
 
+    async function request(url, options) {
+        const response = await fetch(url, options);
+        if (!response.ok) {
+            let detail = {};
+            try {
+                detail = await response.json();
+            } catch {
+                detail = {};
+            }
+            const error = new Error(detail.detail?.message || `HTTP ${response.status}`);
+            error.code = detail.detail?.code;
+            throw error;
+        }
+        return response.status === 204 ? null : response.json();
+    }
+
     function reconcile(files) {
-        const keys = new Set(files.map(file => `${file.name}:${file.version}`));
-        for (const [key, row] of rows) {
-            if (!keys.has(key)) {
-                const audio = row.querySelector("audio");
-                audio.pause();
-                audio.removeAttribute("src");
-                audio.load();
+        const retained = new Set(files.map((file) => file.name));
+        for (const [row, file] of rows) {
+            if (!retained.has(file.name)) {
+                rows.delete(row);
                 row.remove();
-                rows.delete(key);
             }
         }
-        files.forEach((file, index) => {
-            const key = `${file.name}:${file.version}`;
-            let row = rows.get(key);
-            if (!row) {
-                row = createRow(file);
-                rows.set(key, row);
-            }
-            // Insert new rows without detaching unchanged, possibly playing media.
-            if (list.children[index] !== row) {
-                list.insertBefore(row, list.children[index] || null);
+        const existing = new Set(Array.from(rows.values(), (file) => file.name));
+        files.forEach((file) => {
+            if (!existing.has(file.name)) {
+                list.append(createRow(file));
             }
         });
-        empty.hidden = files.length !== 0;
+        empty.hidden = files.length > 0;
+        status.textContent = "";
     }
 
     async function update() {
+        status.textContent = translate("output.loading");
+        status.setAttribute("role", "status");
+        empty.hidden = true;
         try {
-            const body = await request("/api/v1/output");
-            reconcile(body.files);
-            status.textContent = "";
-            status.classList.remove("output-error");
-            status.setAttribute("role", "status");
+            const result = await request(LIBRARY_URL);
+            reconcile(result.files);
         } catch (error) {
-            showError(`Hoerbuchbestand konnte nicht aktualisiert werden: ${error.message}`);
+            status.textContent = translate("output.load_error") + displayError(error);
+            status.setAttribute("role", "alert");
         }
     }
 
     async function refresh() {
-        if (!inFlight) {
-            inFlight = update().finally(() => { inFlight = null; });
+        if (inFlight) {
+            await inFlight;
         }
-        await inFlight;
+        inFlight = update();
+        try {
+            await inFlight;
+        } finally {
+            inFlight = null;
+        }
     }
 
-    cancel.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("keydown", event => {
-        if (event.key === "Escape") {
-            event.preventDefault();
-            if (!deleting) dialog.close();
+    function openDeleteDialog(file) {
+        selected = file;
+        dialogName.textContent = file.name;
+        dialogError.textContent = "";
+        confirmButton.disabled = false;
+        dialog.showModal();
+        cancelButton.focus();
+    }
+
+    cancelButton.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) {
+            dialog.close();
         }
-    });
-    dialog.addEventListener("cancel", event => {
-        if (deleting) event.preventDefault();
     });
     dialog.addEventListener("close", () => {
         selected = null;
-        dialogError.textContent = "";
-        confirm.disabled = false;
+        confirmButton.disabled = false;
     });
-    confirm.addEventListener("click", async () => {
-        if (!selected || deleting) return;
-        const target = selected;
-        deleting = true;
-        confirm.disabled = true;
-        cancel.disabled = true;
-        let removed = false;
+    confirmButton.addEventListener("click", async () => {
+        if (!selected || confirmButton.disabled) {
+            return;
+        }
+        const file = selected;
+        confirmButton.disabled = true;
+        dialogError.textContent = "";
         try {
-            await request(`/api/v1/output/${encodeURIComponent(target.name)}`, {
+            await request(file.url, {
                 method: "DELETE",
-                headers: {"If-Match": `"${target.version}"`},
+                headers: { "If-Match": `"${file.etag}"` },
             });
-            removed = true;
             dialog.close();
-        } catch (error) {
-            dialogError.textContent = `Loeschen fehlgeschlagen: ${error.message}`;
-            // A stale selection must be closed and selected anew, never silently retargeted.
-        } finally {
-            deleting = false;
-            cancel.disabled = false;
-            if (!removed) confirm.disabled = true;
-            await inFlight;
             await refresh();
+        } catch (error) {
+            confirmButton.disabled = false;
+            dialogError.textContent = translate("output.delete_error") + displayError(error);
         }
     });
-    return {root, refresh};
+
+    setLocale();
+    return { refresh, setLocale };
 }
 
 export async function refresh() {
-    const root = document.querySelector("#output-library");
-    if (!root) return;
-    if (!current || current.root !== root) current = createLibrary(root);
-    await current.refresh();
+    if (!root) {
+        return;
+    }
+    currentLibrary ??= createLibrary(root);
+    await currentLibrary.refresh();
 }
