@@ -43,7 +43,7 @@ def test_prepare_uploaded_voice_normalizes_and_returns_transcribed_sample(monkey
         destination.write_bytes(b"normalized")
         return AudioMetadata(destination, 1, 24_000, 1, 2)
 
-    def fake_prepare(source, destination, model):
+    def fake_prepare(source, destination, model, **kwargs):
         assert source.name == "normalized.wav"
         assert destination.name == "reference.wav"
         assert model is transcriber
@@ -55,6 +55,11 @@ def test_prepare_uploaded_voice_normalizes_and_returns_transcribed_sample(monkey
             language_probability=0.97,
             source_start=0,
             source_end=1,
+            start_quality="clean",
+            end_quality="snapped",
+            start_gap_ms=250,
+            end_gap_ms=300,
+            window_fallback=False,
         )
 
     monkeypatch.setattr("hoerbuchgenerator.voice_reference.normalize_audio", fake_normalize)

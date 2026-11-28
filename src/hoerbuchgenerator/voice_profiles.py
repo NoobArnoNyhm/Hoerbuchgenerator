@@ -157,6 +157,11 @@ class VoiceProfileService:
                 "example_text": EXAMPLE_TEXT,
                 "reference_source_start": prepared.source_start,
                 "reference_source_end": prepared.source_end,
+                "reference_start_quality": prepared.start_quality,
+                "reference_end_quality": prepared.end_quality,
+                "reference_start_gap_ms": prepared.start_gap_ms,
+                "reference_end_gap_ms": prepared.end_gap_ms,
+                "reference_window_fallback": prepared.window_fallback,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
             metadata_path = temporary_profile / "metadata.json"

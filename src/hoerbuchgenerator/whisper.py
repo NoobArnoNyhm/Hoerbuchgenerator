@@ -4,7 +4,15 @@ from pathlib import Path
 from typing import Protocol
 
 from hoerbuchgenerator.audio_ffmpeg import extract_audio_segment
-from hoerbuchgenerator.audio_reference import select_reference_window
+from hoerbuchgenerator.audio_gates import (
+    MIN_EDGE_GAP_MS,
+    SNAP_TOLERANCE_MS,
+    detect_silence_intervals,
+)
+from hoerbuchgenerator.audio_reference_window import (
+    ReferenceWindowSelection,
+    select_silence_verified_window,
+)
 from hoerbuchgenerator.audio_types import (
     AudioError,
     AudioMetadata,
@@ -31,6 +39,7 @@ class Transcription:
     language: str
     language_probability: float
     words: tuple[WordInterval, ...]
+    vad_segments: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -41,6 +50,13 @@ class ReferenceSample:
     language_probability: float
     source_start: float
     source_end: float
+    start_quality: str = "unverified"
+    end_quality: str = "unverified"
+    start_gap_ms: int = 0
+    end_gap_ms: int = 0
+    window_fallback: bool = False
+    start_source: str = "energy"
+    end_source: str = "energy"
 
 
 class FasterWhisperAdapter:
@@ -93,6 +109,7 @@ class FasterWhisperAdapter:
                 task="transcribe",
                 word_timestamps=True,
                 vad_filter=True,
+                vad_offset=False,
                 log_progress=False,
             )
             segments = list(segments)
@@ -126,12 +143,44 @@ class FasterWhisperAdapter:
                 if end > start:
                     words.append(WordInterval(start, end))
 
+        vad_segments = _validate_vad_segments(getattr(info, "vad_segments", None) or ())
+
         return Transcription(
             text=text,
             language=detected_language.strip(),
             language_probability=float(probability),
             words=tuple(words),
+            vad_segments=vad_segments,
         )
+
+
+def _validate_vad_segments(segments) -> tuple[tuple[float, float], ...]:
+    validated: list[tuple[float, float]] = []
+    previous_end = -1.0
+
+    for segment in segments:
+        start, end = _segment_bounds(segment)
+        if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
+            raise WhisperError("Whisper hat ungueltige VAD-Segmente geliefert")
+        if start < previous_end:
+            raise WhisperError("Whisper hat unsortierte VAD-Segmente geliefert")
+        previous_end = end
+        validated.append((start, end))
+
+    return tuple(validated)
+
+
+def _segment_bounds(segment) -> tuple[float, float]:
+    # faster-whisper returns Segment objects with start/end attributes; plain tuples
+    # are accepted too so tests can build segments without the model package.
+    try:
+        return float(segment.start), float(segment.end)
+    except (AttributeError, TypeError, ValueError):
+        pass
+    try:
+        return float(segment[0]), float(segment[1])
+    except (TypeError, ValueError, IndexError) as error:
+        raise WhisperError("Whisper hat ungueltige VAD-Segmente geliefert") from error
 
 
 def prepare_reference_sample(
@@ -142,20 +191,34 @@ def prepare_reference_sample(
     min_seconds: float = 20,
     target_seconds: float = 30,
     max_seconds: float = 40,
+    gate_detector=detect_silence_intervals,
+    min_edge_gap_ms: int = MIN_EDGE_GAP_MS,
+    snap_tolerance_ms: int = SNAP_TOLERANCE_MS,
 ) -> ReferenceSample:
     full_transcription = transcriber.transcribe(audio_path)
+    if not full_transcription.words:
+        raise WhisperError("Whisper hat keine Wortzeitstempel geliefert")
+
     try:
-        start, end = select_reference_window(
+        silence_intervals = gate_detector(
+            audio_path,
+            vad_segments=list(full_transcription.vad_segments),
+            min_edge_gap_ms=min_edge_gap_ms,
+        )
+        selection = select_silence_verified_window(
             list(full_transcription.words),
+            silence_intervals,
             min_seconds=min_seconds,
             target_seconds=target_seconds,
             max_seconds=max_seconds,
+            min_edge_gap_ms=min_edge_gap_ms,
+            snap_tolerance_ms=snap_tolerance_ms,
         )
     except AudioError as error:
         raise WhisperError(str(error)) from error
 
     try:
-        sample_audio = extract_audio_segment(audio_path, sample_path, start, end)
+        sample_audio = extract_audio_segment(audio_path, sample_path, selection.start, selection.end)
     except AudioError as error:
         raise WhisperError(f"Whisper-Sample konnte nicht ausgeschnitten werden: {error}") from error
 
@@ -165,6 +228,13 @@ def prepare_reference_sample(
         transcript=sample_transcription.text,
         language=sample_transcription.language,
         language_probability=sample_transcription.language_probability,
-        source_start=start,
-        source_end=end,
+        source_start=selection.start,
+        source_end=selection.end,
+        start_quality=selection.start_quality,
+        end_quality=selection.end_quality,
+        start_gap_ms=selection.start_gap_ms,
+        end_gap_ms=selection.end_gap_ms,
+        window_fallback=selection.fallback,
+        start_source=selection.start_source,
+        end_source=selection.end_source,
     )

@@ -60,6 +60,11 @@ class FakeReferences:
             source_start=1.5,
             source_end=2.5,
             work_dir=work_dir,
+            start_quality="clean",
+            end_quality="clean",
+            start_gap_ms=250,
+            end_gap_ms=300,
+            window_fallback=False,
         )
 
 
@@ -101,6 +106,11 @@ def test_voice_profile_publishes_all_validated_files_atomically(tmp_path):
     assert metadata["language"] == "de"
     assert metadata["qwen_model"] == QWEN_BASE_MODELS[0]
     assert metadata["reference_source_start"] == 1.5
+    assert metadata["reference_start_quality"] == "clean"
+    assert metadata["reference_end_quality"] == "clean"
+    assert metadata["reference_start_gap_ms"] == 250
+    assert metadata["reference_end_gap_ms"] == 300
+    assert metadata["reference_window_fallback"] is False
     assert qwen.prompt_calls[0][1] == "Guten Morgen."
     assert qwen.synthesis_calls == [(EXAMPLE_TEXT, "German", "prompt")]
     with wave.open(str(result.path / "example.wav"), "rb") as example:

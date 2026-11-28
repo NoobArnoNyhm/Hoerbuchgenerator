@@ -4,6 +4,7 @@ import shutil
 import tempfile
 from typing import BinaryIO
 
+from hoerbuchgenerator.audio_gates import MIN_EDGE_GAP_MS, detect_silence_intervals
 from hoerbuchgenerator.audio_ffmpeg import normalize_audio
 from hoerbuchgenerator.audio_types import (
     AudioError,
@@ -38,6 +39,11 @@ class PreparedVoiceReference:
     source_start: float
     source_end: float
     work_dir: Path
+    start_quality: str = "unverified"
+    end_quality: str = "unverified"
+    start_gap_ms: int = 0
+    end_gap_ms: int = 0
+    window_fallback: bool = False
 
 
 class VoiceReferenceService:
@@ -46,11 +52,15 @@ class VoiceReferenceService:
         transcriber: FasterWhisperAdapter,
         *,
         max_upload_bytes: int = MAX_UPLOAD_BYTES,
+        gate_detector=detect_silence_intervals,
+        min_edge_gap_ms: int = MIN_EDGE_GAP_MS,
     ):
         if max_upload_bytes < 1:
             raise ValueError("max_upload_bytes muss mindestens 1 sein")
         self._transcriber = transcriber
         self._max_upload_bytes = max_upload_bytes
+        self._gate_detector = gate_detector
+        self._min_edge_gap_ms = min_edge_gap_ms
 
     def transcribe_audio(self, audio_path: Path, work_dir: Path) -> Transcription:
         try:
@@ -101,6 +111,8 @@ class VoiceReferenceService:
                 normalized.path,
                 work_dir / "reference.wav",
                 self._transcriber,
+                gate_detector=self._gate_detector,
+                min_edge_gap_ms=self._min_edge_gap_ms,
             )
             result = PreparedVoiceReference(
                 name=name.strip(),
@@ -112,6 +124,11 @@ class VoiceReferenceService:
                 source_start=sample.source_start,
                 source_end=sample.source_end,
                 work_dir=work_dir,
+                start_quality=sample.start_quality,
+                end_quality=sample.end_quality,
+                start_gap_ms=sample.start_gap_ms,
+                end_gap_ms=sample.end_gap_ms,
+                window_fallback=sample.window_fallback,
             )
             completed = True
             return result
