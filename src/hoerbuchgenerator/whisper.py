@@ -1,3 +1,10 @@
+"""Whisper-Zugang (Transkription) und Referenzsample-Aufbereitung.
+
+Whisper liefert Text, Sprache und Wortzeitstempel. Daraus wird das Referenzsample
+fuer die Stimmklonierung ausgeschnitten - und zwar nur innerhalb nachgewiesener
+Stille, damit keine halben Woerter im Stimmprofil landen.
+"""
+
 from dataclasses import dataclass
 import math
 from pathlib import Path
@@ -21,20 +28,33 @@ from hoerbuchgenerator.audio_types import (
 from hoerbuchgenerator.model_cache import incomplete_model_files
 
 
+# Freigegebene Whisper-Modelle. Der Name ist zugleich der Ordnername im Cache.
 WHISPER_MODELS = ("tiny", "base", "small", "medium", "large-v3")
+# Minimal noetige Dateien, damit ein Offline-Start nicht erst beim Laden scheitert.
 WHISPER_REQUIRED_FILES = ("config.json", "model.bin", "tokenizer.json")
 
 
 class WhisperError(RuntimeError):
-    pass
+    """Fachlicher Fehler rund um Whisper (Cache, Laden, Transkription, Sample)."""
 
 
 class WhisperModelProtocol(Protocol):
+    """Minimaler Modellvertragsausschnitt: nur das Transkribieren wird benoetigt.
+
+    Ueber ein Protocol bleibt der Adapter testbar, ohne faster-whisper installiert zu haben.
+    """
+
     def transcribe(self, audio: str, **kwargs): ...
 
 
 @dataclass(frozen=True)
 class Transcription:
+    """Ergebnis einer Transkription inklusive Wortzeitstempel und VAD-Segmenten.
+
+    Die VAD-Segmente werden mitgefasst, weil die Stillepruefung sie als Bestaetigung
+    nutzt, nicht als eigene Quelle.
+    """
+
     text: str
     language: str
     language_probability: float
@@ -44,6 +64,13 @@ class Transcription:
 
 @dataclass(frozen=True)
 class ReferenceSample:
+    """Ausgeschnittenes Referenzsample mit Herkunfts- und Qualitaetsangaben.
+
+    `start_quality`/`end_quality` dokumentieren, ob die Schnittgrenze in nachgewiesener
+    Stille liegt oder nur aus einem Wortzeitstempelfenster stammt. Das ist fuer die
+    Bewertung der Stimmqualitaet entscheidend und wird im Stimmprofil gespeichert.
+    """
+
     audio: AudioMetadata
     transcript: str
     language: str
@@ -60,6 +87,8 @@ class ReferenceSample:
 
 
 class FasterWhisperAdapter:
+    """Fachlicher Zugriff auf ein geladenes Whisper-Modell."""
+
     def __init__(self, model: WhisperModelProtocol):
         self._model = model
 
@@ -72,6 +101,7 @@ class FasterWhisperAdapter:
         device: str = "cpu",
         compute_type: str = "int8",
     ) -> "FasterWhisperAdapter":
+        # Nur freigegebene Modellnamen akzeptieren; sie entsprechen den Cache-Ordnern.
         if model_name not in WHISPER_MODELS:
             raise WhisperError(f"Nicht unterstuetztes Whisper-Modell: {model_name}")
 
@@ -86,6 +116,7 @@ class FasterWhisperAdapter:
         try:
             from faster_whisper import WhisperModel
         except ImportError as error:
+            # Import bewusst spaet: ohne das optionale Extra soll das Modul importierbar bleiben.
             raise WhisperError(
                 "faster-whisper fehlt; Installation mit pip install -e '.[whisper]'"
             ) from error
@@ -102,6 +133,12 @@ class FasterWhisperAdapter:
         return cls(model)
 
     def transcribe(self, audio_path: Path, *, language: str | None = None) -> Transcription:
+        """Audio transkribieren und die Ergebnisse auf Plausibilitaet pruefen.
+
+        Wordzeitstempel und VAD werden eingeschaltet, weil die Referenzfenster-Auswahl
+        beide benoetigt. Die Ergebnisse werden sofort validiert, damit spaetere Schritte
+        keine krummen Werte sehen.
+        """
         try:
             segments, info = self._model.transcribe(
                 str(audio_path),
@@ -112,6 +149,8 @@ class FasterWhisperAdapter:
                 vad_offset=False,
                 log_progress=False,
             )
+            # Segmente sind ein Generator; hier wird er bewusst einmal ausgewertet,
+            # damit Text und Wortzeitstempel aus derselben Durchfahrung stammen.
             segments = list(segments)
         except Exception as error:
             raise WhisperError("Whisper-Transkription fehlgeschlagen") from error
@@ -129,6 +168,7 @@ class FasterWhisperAdapter:
         words: list[WordInterval] = []
         for segment in segments:
             for word in getattr(segment, "words", None) or ():
+                # getattr statt direkter Attributzugriff: Tests arbeiten ohne echte Modellobjekte.
                 try:
                     start, end = float(word.start), float(word.end)
                 except (AttributeError, TypeError, ValueError) as error:
@@ -140,6 +180,8 @@ class FasterWhisperAdapter:
                     or end < start
                 ):
                     raise WhisperError("Whisper hat ungueltige Wortzeitstempel geliefert")
+                # Einzelwort mit end == start hat keine Dauer und wird uebergangen,
+                # weil es fuer ein Schnittfenster nichts bedeutet.
                 if end > start:
                     words.append(WordInterval(start, end))
 
@@ -155,6 +197,11 @@ class FasterWhisperAdapter:
 
 
 def _validate_vad_segments(segments) -> tuple[tuple[float, float], ...]:
+    """VAD-Segmente auf gueltige Grenzen und sortierte Reihenfolge pruefen.
+
+    Die sortierte Reihenfolge ist eine Voraussetzung fuer die Lueckenbildung in der
+    Stillepruefung; unsortierte Segmente wuerden falsche stille Fenster erzeugen.
+    """
     validated: list[tuple[float, float]] = []
     previous_end = -1.0
 
@@ -195,6 +242,13 @@ def prepare_reference_sample(
     min_edge_gap_ms: int = MIN_EDGE_GAP_MS,
     snap_tolerance_ms: int = SNAP_TOLERANCE_MS,
 ) -> ReferenceSample:
+    """Referenzsample aus einer kompletten Aufnahme erzeugen.
+
+    Ablauf: transkribieren -> Stilleintervalle bestimmen -> Fenster innerhalb der
+    Stille waehlen -> ausschneiden -> das ausgeschnittene Stueck erneut transkribieren.
+    Die zweite Transkription ist noetig, weil das Stimmprofil ein Transkript genau fuer
+    dieses Stueck erwartet.
+    """
     full_transcription = transcriber.transcribe(audio_path)
     if not full_transcription.words:
         raise WhisperError("Whisper hat keine Wortzeitstempel geliefert")
@@ -222,6 +276,7 @@ def prepare_reference_sample(
     except AudioError as error:
         raise WhisperError(f"Whisper-Sample konnte nicht ausgeschnitten werden: {error}") from error
 
+    # Gegenprobe: Transkript des ausgeschnittenen Fensters, nicht des Vollaudios.
     sample_transcription = transcriber.transcribe(sample_path)
     return ReferenceSample(
         audio=sample_audio,

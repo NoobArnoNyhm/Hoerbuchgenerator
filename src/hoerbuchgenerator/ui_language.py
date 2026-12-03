@@ -1,8 +1,23 @@
+"""Sprache der Oberfläche: eigenes Einstellen und das Einstellen bei Gradio.
+
+Es gibt zwei Stellen. Eine ist das eigene Einstellen in dieser Datei; die andere ist die
+Spracheinstellung, die Gradio selbst mitbringt. Die eigene wird gezeigt, die von Gradio wird
+verdeckt, aber weiter benutzt: das eigene Einstellen wirkt über sie.
+
+Der Ablauf liegt im Browser, weil die Sprache dort entschieden wird. Ein Neuladen der Seite
+soll die gewählte Sprache behalten.
+
+In den Texten dieser Datei stehen keine Kommentare, weil der Text unverändert in die Seite
+gelegt wird.
+"""
+
 import json
 
 from hoerbuchgenerator.ui_translations import UI_LANGUAGE_STORAGE_KEY
 
 
+# Beide Sprachtexte stehen im Aufbau; die gerade nicht gebrauchte ist verborgen. Der Stand
+# wird über role=status und aria-live gemeldet, damit eine Meldung gelesen werden kann.
 LANGUAGE_CONTROL_HTML = """
 <div id="ui-language-control">
   <label for="ui-language-select">
@@ -20,6 +35,9 @@ LANGUAGE_CONTROL_HTML = """
 </div>
 """
 
+# Die verborgene Gradio-Einstellung wird nicht mit display:none entfernt, sondern neben die
+# Seite gestellt. Sie bleibt dadurch ein Teil der Seite, und Gradio kann sie weiter lesen und
+# ändern; nur der Weg über die Tastatur ist abgeschlossen.
 LANGUAGE_CONTROL_CSS = """
 #ui-language-control {
     display: flex;
@@ -50,6 +68,10 @@ LANGUAGE_CONTROL_CSS = """
 }
 """
 
+# Der Aufbau wird als Text gebaut und in die Seite gelegt. Der Sprachname wird als Wert
+# eingesetzt, damit ein Sonderzeichen im Speicherwert den Text nicht beschädigt. Der Ablauf
+# arbeitet in drei Teilen: der gespeicherte Wert wird gelesen, Gradios eigene Einstellung wird
+# verdeckt, und das Auswahlfeld wird an den Wechsel gebunden.
 LANGUAGE_BOOTSTRAP_SCRIPT = f"""<script>
 (() => {{
     const storageKey = {json.dumps(UI_LANGUAGE_STORAGE_KEY)};

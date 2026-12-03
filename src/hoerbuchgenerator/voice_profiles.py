@@ -1,3 +1,10 @@
+"""Stimmprofile anlegen, speichern und für die Synthese benutzen.
+
+Ein Profil wird in einem temporären Verzeichnis aufgebaut und erst am Ende atomar in den
+Stimmenordner umbenannt. Dadurch ist ein Profil entweder vollständig oder gar nicht
+sichtbar; ein halbfertiges Profil taucht im Katalog nicht auf.
+"""
+
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -22,7 +29,10 @@ from hoerbuchgenerator.voice_reference import (
 from hoerbuchgenerator.whisper import Transcription
 
 
+# Beispielsatz für die Hörprobe eines neuen Profils. Bewusst kurz und neutral,
+# damit die Probe schnell ist und keine inhaltliche Aussage über die Stimme trifft.
 EXAMPLE_TEXT = "Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam"
+# Whisper erkennt Sprachcodes ("de"), Qwen erwartet Aussprachen-Namen ("German").
 QWEN_LANGUAGES = {
     "de": "German",
     "en": "English",
@@ -38,15 +48,17 @@ QWEN_LANGUAGES = {
 
 
 class VoiceProfileError(RuntimeError):
-    pass
+    """Fachlicher Fehler bei der Stimmprofilerstellung."""
 
 
 class VoiceCreationCancelled(VoiceProfileError):
-    pass
+    """Abbruch der Profilerstellung; wird bewusst als eigener Typ durchgereicht."""
 
 
 @dataclass(frozen=True)
 class CreatedVoice:
+    """Verweis auf ein fertig veröffentlichtes Stimmprofil."""
+
     name: str
     slug: str
     language: str
@@ -54,6 +66,8 @@ class CreatedVoice:
 
 
 class VoiceProfileService:
+    """Baut Stimmprofile aus aufbereiteten Referenzaufnahmen."""
+
     def __init__(
         self,
         references: VoiceReferenceService,
@@ -72,6 +86,7 @@ class VoiceProfileService:
         language: str,
         prompt_path: Path,
     ) -> tuple[np.ndarray, int]:
+        """Mit einem gespeicherten Stimmprofil sprechen."""
         try:
             prompt = self._qwen.load_voice_prompt(prompt_path)
             return self._qwen.synthesize(text, language, prompt)
@@ -91,6 +106,12 @@ class VoiceProfileService:
         *,
         cancel_event: Event | None = None,
     ) -> CreatedVoice:
+        """Stimmprofil vollständig erstellen und am Ende atomar veröffentlichen.
+
+        Alle Dateien landen zuerst in einem Temporarordner. Erst nach dem letzten
+        Prüfungsschritt wird umbenannt; bei Abbruch oder Fehler wird dieser Ordner
+        entfernt, sodass der Katalog unverändert bleibt.
+        """
         voices_dir = Path(voices_dir)
         try:
             prepared_name = name.strip() if isinstance(name, str) else name
@@ -99,6 +120,7 @@ class VoiceProfileService:
             raise VoiceProfileError("Ungueltiger Stimmenname") from error
 
         destination = voices_dir / slug
+        # Der Zielname wird vor der Arbeit geprüft, damit keine Doppelprofile entstehen.
         if destination.exists():
             raise VoiceProfileError("Eine Stimme mit diesem Namen existiert bereits")
 
@@ -114,7 +136,10 @@ class VoiceProfileService:
         published = False
         try:
             prepared = self._references.prepare(upload, filename, name, work_dir)
+            # Jeder Abbruchpunkt liegt zwischen Arbeitsschritten, nicht mitten in einem
+            # Schreibvorgang; dadurch bleibt das Temporarordner der einzige Ort der Arbeit.
             self._check_cancelled(cancel_event)
+            # Whisper liefert Sprachcodes, Qwen erwartet Aussprachen-Namen.
             language = QWEN_LANGUAGES.get(prepared.language.lower())
             if language is None:
                 raise VoiceProfileError(
@@ -132,6 +157,9 @@ class VoiceProfileService:
             )
             prompt_path = temporary_profile / "voice-prompt.npz"
             self._qwen.save_voice_prompt(prompt_path, prompt)
+            # Gegenprobe: das gespeicherte Profil wird sofort wieder geladen. Damit wird
+            # sichergestellt, dass die Datei wirklich ladbar ist und nicht nur im Speicher
+            # existiert - die spätere Synthese arbeitet mit der geladenen Form.
             restored_prompt = self._qwen.load_voice_prompt(prompt_path)
 
             self._check_cancelled(cancel_event)
@@ -142,6 +170,8 @@ class VoiceProfileService:
             )
             generated_audio = temporary_profile / "generated.wav"
             self._write_audio(generated_audio, audio, sample_rate)
+            # Die Hörprobe wird nochmal normalisiert, damit sie dieselbe Form hat wie
+            # die Referenzdatei; das Zwischenprodukt wird danach entfernt.
             normalize_audio(generated_audio, temporary_profile / "example.wav")
             generated_audio.unlink()
 
@@ -164,6 +194,8 @@ class VoiceProfileService:
                 "reference_window_fallback": prepared.window_fallback,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
+            # Metadaten bleiben lesbar: indentierter JSON-Text, ohne ASCII-Zwang, weil
+            # Stimmnamen Umlaute enthalten können.
             metadata_path = temporary_profile / "metadata.json"
             metadata_path.write_text(
                 json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
@@ -175,6 +207,7 @@ class VoiceProfileService:
             self._check_cancelled(cancel_event)
             if destination.exists():
                 raise VoiceProfileError("Eine Stimme mit diesem Namen existiert bereits")
+            # Veröffentlichung: ein Umbenennen ist atomar, kein Teilweise-Sichtbar-Werden.
             os.rename(temporary_profile, destination)
             published = True
             return CreatedVoice(
@@ -184,6 +217,8 @@ class VoiceProfileService:
                 path=destination,
             )
         except VoiceCreationCancelled:
+            # Diese Typen werden bewusst unverändert durchgereicht, damit der Aufrufer
+            # den Abbruch von einem echten Fehler unterscheiden kann.
             raise
         except VoiceProfileError:
             raise
@@ -194,16 +229,24 @@ class VoiceProfileService:
         finally:
             if prepared is not None:
                 shutil.rmtree(prepared.work_dir, ignore_errors=True)
+            # Nur was wirklich veröffentlicht wurde, bleibt erhalten.
             if not published:
                 shutil.rmtree(temporary_profile, ignore_errors=True)
 
     @staticmethod
     def _check_cancelled(cancel_event: Event | None) -> None:
+        """Abbruchsignal prüfen; ohne Ereignis ist nichts zu tun."""
         if cancel_event is not None and cancel_event.is_set():
             raise VoiceCreationCancelled("Stimmerstellung wurde abgebrochen")
 
     @staticmethod
     def _write_audio(path: Path, audio: np.ndarray, sample_rate: int) -> None:
+        """Audioarray als PCM-Mono-WAV schreiben.
+
+        Die Werte werden auf -1.0 bis 1.0 begrenzt, weil die Modellwerte in diesem
+        Bereich erwartet werden; ein Überschreiten würde beim Übergang in Integer
+        zu Hörartefakten führen.
+        """
         if not isinstance(sample_rate, int) or sample_rate <= 0:
             raise VoiceProfileError("Qwen lieferte eine ungueltige Samplerate")
         samples = np.asarray(audio)
@@ -215,6 +258,7 @@ class VoiceProfileService:
         ):
             raise VoiceProfileError("Qwen lieferte ungueltige Audiodaten")
 
+        # "<i2" ist explizit Little-Endian-16-Bit, damit die WAV-Kopfzeilen zum Inhalt passen.
         pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
         with wave.open(str(path), "wb") as output:
             output.setnchannels(1)

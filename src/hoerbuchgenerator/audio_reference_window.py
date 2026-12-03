@@ -21,14 +21,21 @@ from hoerbuchgenerator.audio_gates import (
 )
 from hoerbuchgenerator.audio_types import AudioError, WordInterval
 
-QUALITY_CLEAN = "clean"
-QUALITY_SNAPPED = "snapped"
-QUALITY_FALLBACK = "fallback"
-QUALITY_REJECTED = "rejected"
+QUALITY_CLEAN = "clean"      # Wortgrenze liegt selbst innerhalb der nachgewiesenen Stille
+QUALITY_SNAPPED = "snapped"  # Wortgrenze liegt außerhalb, Grenze wurde in das Intervall gezogen
+QUALITY_FALLBACK = "fallback"  # keine zulässige Grenze, Notfenster aus Wortgrenzen
+QUALITY_REJECTED = "rejected"  # Grenzvorschlag verworfen (Abstand oder Rand zu klein)
 
 
 @dataclass(frozen=True)
 class BoundaryCandidate:
+    """Ein möglicher Schnittgrenzenplatz samt seiner Bewertung.
+
+    `gap_ms` ist der Abstand zur Wortgrenze, `margin_ms` der Abstand zum nächsten
+    Rand des Stilleintervalls. `robustness_ms` ist das Minimum von beiden und damit
+    die Entscheidungsgroesse: sie sagt, wie viel Messfehler die Grenze verkraftet.
+    """
+
     position_ms: int
     quality: str
     word_hint_ms: int
@@ -42,6 +49,8 @@ class BoundaryCandidate:
 
 @dataclass(frozen=True)
 class ReferenceWindowSelection:
+    """Endgültige Fensterauswahl für das Referenzsample."""
+
     start: float
     end: float
     start_quality: str
@@ -71,6 +80,12 @@ def select_silence_verified_window(
     min_edge_gap_ms: int = MIN_EDGE_GAP_MS,
     frame_ms: int = FRAME_MS,
 ) -> ReferenceWindowSelection:
+    """Waehlt das Referenzfenster aus Wortvorschlaegen und nachgewiesener Stille.
+
+    Es werden alle moeglichen Start-/Endpaarungen bewertet, nicht nur das naehkste.
+    Die Bewertungsreihenfolge `key` entscheidet: zuerst saubere Grenzen, dann die
+    geringste Robustheit beider Grenzen, dann die Nahe zum Zielzeitfenster.
+    """
     if not 0 < min_seconds <= target_seconds <= max_seconds:
         raise ValueError("Ungueltige Dauergrenzen fuer das Referenzsample")
     if frame_ms <= 0 or min_edge_gap_ms < 0 or snap_tolerance_ms < 0:
@@ -79,6 +94,7 @@ def select_silence_verified_window(
     words = sorted(word_hints, key=lambda item: item.start)
     intervals = sorted(silence_intervals, key=lambda item: (item.start, item.end))
 
+    # Beides wird gebraucht: ohne Woerter kein Anhalt, ohne Stille keine zulässige Grenze.
     if not words:
         raise AudioError("Keine Wortzeitmarkierungen fuer die Referenzauswahl")
     if not intervals:
@@ -100,6 +116,7 @@ def select_silence_verified_window(
         ):
             raise AudioError("Ungueltige Stilleintervalle fuer die Referenzgrenzen")
 
+    # Zu kurzer Anteil: hier hilft kein Fenster, weil jede Grenze eine Wortgrenze waere.
     if _to_ms(words[-1].end) - _to_ms(words[0].start) < min_seconds * 1000:
         return _fallback(words, intervals, frame_ms=frame_ms, min_edge_gap_ms=min_edge_gap_ms)
 
@@ -123,6 +140,8 @@ def select_silence_verified_window(
             duration_ms = end.position_ms - start.position_ms
             if duration_ms < min_ms or duration_ms > max_ms or duration_ms <= 0:
                 continue
+            # Sortierschluessel in fallender Guete: sauber vor snapped, robust vor
+            # unrobust, Zielzeit vor Zeitabweichung. Der letzte Wert bricht Gleichstand.
             key = (
                 1 if start.quality == QUALITY_CLEAN else 0,
                 1 if end.quality == QUALITY_CLEAN else 0,
@@ -144,6 +163,11 @@ def select_silence_verified_window(
 
 
 def _to_ms(seconds: float) -> int:
+    """Sekunden in ganze Millisekunden umrechnen.
+
+    Auf Millisekundenbasis wird gerechnet, damit Fluktuationen durch
+    Fließkommarundung die Fenstergrenzen nicht verschieben.
+    """
     return int(round(seconds * 1000))
 
 
@@ -156,6 +180,13 @@ def _candidates(
     *,
     side: str,
 ) -> list[BoundaryCandidate]:
+    """Zulaessige Grenzkandidaten fuer Start oder Ende sammeln.
+
+    Die zulaessige Zone ist der Uberlappungsbereich von Stilleintervall und
+    Toleranzband um die Wortgrenze: am Start muss die Grenze vor dem Wort liegen
+    (mindestens min_edge_gap_ms davor), am Ende danach. dict verhindert doppelte
+    Kandidaten auf derselben Position; pro Wortpaar wird nur der robusteste behalten.
+    """
     candidates: dict[int, BoundaryCandidate] = {}
 
     for word in words:
@@ -164,9 +195,11 @@ def _candidates(
             interval_lo_ms = _to_ms(interval.start)
             interval_hi_ms = _to_ms(interval.end)
             if side == "start":
+                # Start: Wort liegt innerhalb des Intervalls, Grenze muss davor bleiben.
                 lo_ms = max(interval_lo_ms, hint_ms - snap_tolerance_ms)
                 hi_ms = min(interval_hi_ms, hint_ms - min_edge_gap_ms)
             else:
+                # Ende: Grenze muss mindestens min_edge_gap_ms nach dem Wort liegen.
                 lo_ms = max(interval_lo_ms, hint_ms + min_edge_gap_ms)
                 hi_ms = min(interval_hi_ms, hint_ms + snap_tolerance_ms)
             if lo_ms > hi_ms:
@@ -192,6 +225,10 @@ def _candidates(
 
 
 def _tie_break(candidate: BoundaryCandidate) -> tuple[int, int, int]:
+    """Vergleichsschluessel innerhalb eines Wort-Intervall-Paares.
+
+    Zuerst Robustheit, dann Randabstand, dann die Nahe zur eigentlichen Wortgrenze.
+    """
     return (
         candidate.robustness_ms,
         candidate.margin_ms,
@@ -207,6 +244,11 @@ def _candidate(
     side: str,
     frame_ms: int,
 ) -> BoundaryCandidate:
+    """Einen Kandidaten auf einer Frameposition bewerten.
+
+    `gap_ms` ist immer der Abstand zur Wortgrenze (Richtung seitabhängig),
+    `margin_ms` der kleinste Abstand zum Intervallrand.
+    """
     gap_ms = hint_ms - position_ms if side == "start" else position_ms - hint_ms
     margin_ms = min(position_ms - _to_ms(interval.start), _to_ms(interval.end) - position_ms)
 
@@ -224,6 +266,11 @@ def _candidate(
 
 
 def _selection(start: BoundaryCandidate, end: BoundaryCandidate, words: list[WordInterval]) -> ReferenceWindowSelection:
+    """Kandidatenpaar in die Ergebnisform umwandeln.
+
+    `word_count` zaehlt nur Woerter, die vollstaendig im Fenster liegen - ein
+    angeschnittenes Wort waehre im ausgeschnittenen Sample nicht mehr hoerbar.
+    """
     start_ms, end_ms = start.position_ms, end.position_ms
     word_count = sum(
         1
@@ -257,6 +304,13 @@ def _fallback(
     frame_ms: int,
     min_edge_gap_ms: int,
 ) -> ReferenceWindowSelection:
+    """Notfenster, wenn kein zulässiges Stillefenster existiert.
+
+    Hier werden die Wortgrenzen selbst benutzt. Das Ergebnis ist als `fallback`
+    gekennzeichnet, damit die Anwendung die Grenzen nicht als nachgewiesene Stille
+    ausgibt. Der Qualitaetsvermerk bleibt nur erhalten, wenn der Abstand zum
+    Intervallrand gross genug ist.
+    """
     first, last = words[0], words[-1]
     start_ms = _align_ms(_to_ms(first.start), frame_ms)
     end_ms = _align_ms(_to_ms(last.end), frame_ms)
@@ -296,4 +350,5 @@ def _fallback(
 
 
 def _align_ms(seconds_ms: int, frame_ms: int) -> int:
+    """Auf die naechste Frameposition runden, damit Grenzen zu Messblöcken passen."""
     return int(round(seconds_ms / frame_ms)) * frame_ms

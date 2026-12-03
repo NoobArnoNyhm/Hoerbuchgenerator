@@ -1,3 +1,11 @@
+"""Hörbuch aus Text und Stimmprofil erzeugen.
+
+Ein Text wird in Absätze, Sätze und sprechbare Blöcke zerlegt; jeder Block wird
+   einzeln gesprochen, normalisiert und zu einer Datei aneinandergereiht. Die Pausen
+ zwischen Blöcken und Absätzen werden als stille Samples geschrieben, damit die
+ Reihenfolge der Teile und ihre Pausen in einer Datei zusammenkommen.
+"""
+
 import json
 import os
 from pathlib import Path
@@ -17,17 +25,26 @@ from hoerbuchgenerator.text import chunk_text, split_paragraphs
 from hoerbuchgenerator.voice_profiles import QWEN_LANGUAGES
 
 
+# Pause zwischen zwei Blöcken desselben Absatzes (in Sekunden).
 PAUSE_BETWEEN_CHUNKS_SECONDS = 0.3
+# Pause zwischen Absätzen ist länger, damit der Übergang als Absatzgrenze hörbar bleibt.
 PAUSE_BETWEEN_PARAGRAPHS_SECONDS = 0.7
+# Grenzen für Upload und Anzahl Dateien, damit eine einzelne Anfrage nicht unbegrenzt wächst.
 MAX_TEXT_BYTES = 10 * 1024 * 1024
 MAX_SYNTHESIS_FILES = 20
 
 
 class SynthesisError(RuntimeError):
-    pass
+    """Fachlicher Fehler bei der Synthese."""
 
 
 def _chunks_with_pauses(text: str, max_chars: int = 600) -> list[tuple[str, float]]:
+    """Blöcke samt ihrer Pause ermitteln.
+
+    Jeder Block merkt sich seinen Absatz, weil die Pause von der Absatzgrenze abhängt:
+    innerhalb eines Absatzes die kürzere Pause, an der Absatzgrenze die längere. Der
+    letzte Block bekommt keine Pause, weil hinter dem Hörbuchende nichts mehr folgt.
+    """
     paragraphs = split_paragraphs(text)
     if not paragraphs:
         raise SynthesisError("Der Text darf nicht leer sein")
@@ -49,6 +66,8 @@ def _chunks_with_pauses(text: str, max_chars: int = 600) -> list[tuple[str, floa
             len(current) < 5
             and len(current) + 1 + len(following) <= max_chars
         ):
+            # Sehr kurze Reste werden mit dem folgenden Block verbunden. Der Absatz des
+            # folgenden Blocks bleibt erhalten, damit die Pause zur richtigen Gruppe gehört.
             tagged_chunks[index:index + 2] = [
                 (f"{current} {following}", following_paragraph)
             ]
@@ -68,6 +87,12 @@ def _chunks_with_pauses(text: str, max_chars: int = 600) -> list[tuple[str, floa
 
 
 def _write_pcm(path: Path, samples: np.ndarray, sample_rate: int) -> None:
+    """Samples als PCM-WAV schreiben.
+
+    Die Prüfung ist streng: ein leeres Array, ein mehrdimensionales Array oder nicht
+    endliche Werte wären die Folge eines Modellfehlers. Werte außerhalb von -1.0 bis 1.0
+    werden begrenzt, weil der Übergang in 16-Bit-Integer sonst zu Hörartefakten führt.
+    """
     if (
         not isinstance(sample_rate, int)
         or sample_rate < 1
@@ -77,6 +102,7 @@ def _write_pcm(path: Path, samples: np.ndarray, sample_rate: int) -> None:
         or not np.isfinite(samples).all()
     ):
         raise SynthesisError("Qwen lieferte ungueltige Audiodaten")
+    # "<i2" ist explizit Little-Endian-16-Bit, damit der WAV-Kopf zum Inhalt passt.
     pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
     with wave.open(str(path), "wb") as target:
         target.setnchannels(1)
@@ -86,6 +112,7 @@ def _write_pcm(path: Path, samples: np.ndarray, sample_rate: int) -> None:
 
 
 def _convert_mp3(source: Path, destination: Path) -> None:
+    """WAV nach MP3 konvertieren; ffmpeg wird mit festen, ruhigen Optionen aufgerufen."""
     try:
         converted = subprocess.run(
             [
@@ -94,6 +121,8 @@ def _convert_mp3(source: Path, destination: Path) -> None:
                 "-codec:a", "libmp3lame", "-q:a", "3", str(destination),
             ],
             check=False,
+            # Der Rückgabewert wird selbst geprüft, damit die Fehlermeldung aus diesem
+            # Modul stammt und nicht aus einem allgemeinen subprocess-Fehler.
             capture_output=True,
             timeout=300,
         )
@@ -104,6 +133,14 @@ def _convert_mp3(source: Path, destination: Path) -> None:
 
 
 def _normalize_loudness(path: Path) -> None:
+    """Lautheit eines Blocks ausgleichen.
+
+    loudnorm arbeitet in zwei Schritten und braucht dafür zwei Durchgänge über dasselbe
+    Material; hier wird es pro Block angewendet, damit alle Blocks dieselbe gefühlte
+    Lautheit haben. Das Ergebnis wird auf mono, 24 kHz und 16 Bit gebracht, damit es zum
+    Ausgabeformat passt. Die Prüfung der Ausgabedatei fängt Fälle ab, in denen ffmpeg
+    eine Datei schreibt, die inhaltlich nicht zum gewünschten Format passt.
+    """
     normalized = path.with_name(f".{path.stem}.{uuid4().hex}.loudness.wav")
     try:
         result = subprocess.run(
@@ -120,6 +157,7 @@ def _normalize_loudness(path: Path) -> None:
         )
         if result.returncode != 0:
             raise SynthesisError("Lautheitsnormalisierung eines Audio-Chunks fehlgeschlagen")
+        # Gegenprobe: das geschrieben WAV muss die erwarteten Werte haben.
         with wave.open(str(normalized), "rb") as audio:
             if (
                 audio.getnchannels() != 1
@@ -150,6 +188,12 @@ def synthesize_file(
     max_chars: int = 600,
     publish: Callable[[Path, Path], None] = os.link,
 ) -> dict[str, str | int]:
+    """Hörbuchdatei erzeugen.
+
+    `publish` ist austauschbar: Standard ist ein Hardlink, im Einsatz übernimmt ihn der
+    Output-Katalog, damit die neue Datei dort registriert wird. Der Test kann eine eigene
+    Funktion einsetzen.
+    """
     if output_format not in {"wav", "mp3"}:
         raise SynthesisError("Ausgabeformat muss WAV oder MP3 sein")
     try:
@@ -160,6 +204,7 @@ def synthesize_file(
     voice_dir = Path(voice_dir)
     output_dir = Path(output_dir)
     work_dir = Path(work_dir)
+    # Ein Stimmprofil ist nur komplett benutzbar: Metadaten und Prompt müssen beide da sein.
     metadata_path = voice_dir / "metadata.json"
     prompt_path = voice_dir / "voice-prompt.npz"
     if not voice_dir.is_dir() or not metadata_path.is_file() or not prompt_path.is_file():
@@ -172,6 +217,7 @@ def synthesize_file(
     if not isinstance(profile_language, str):
         raise SynthesisError("Stimmenprofil enthaelt keine gueltige Sprache")
     try:
+        # Die Profilsprache ist der Standard; eine ausdrücklich gewählte Sprache gewinnt.
         language_name = QWEN_LANGUAGES[(language or profile_language).lower()]
     except (AttributeError, KeyError) as error:
         raise SynthesisError("Die Sprache wird von Qwen nicht unterstuetzt") from error
@@ -184,6 +230,8 @@ def synthesize_file(
     if output_path.exists():
         raise SynthesisError("Eine Ausgabedatei mit diesem Namen existiert bereits")
 
+    # Temporäre Dateien liegen im Ausgabeordner, weil ein Hardlink nur innerhalb desselben
+    # Dateisystems funktioniert.
     output_dir.mkdir(parents=True, exist_ok=True)
     work_dir.mkdir(parents=True, exist_ok=True)
     temporary_output = output_dir / f".{output_slug}.{uuid4().hex}.tmp.wav"
@@ -206,12 +254,15 @@ def synthesize_file(
                 )
                 normalized = work_dir / f"normalized-{index:05d}.wav"
                 try:
+                    # Zwei Stufen: zuerst Formatgleichheit (mono, 24 kHz, 16 Bit), dann Lautheit.
                     normalize_audio(chunk_path, normalized)
                     _normalize_loudness(normalized)
                 except AudioError as error:
                     raise SynthesisError(f"Audio-Chunk {index} ist ungueltig: {error}") from error
                 chunk_paths.extend((chunk_path, normalized))
                 try:
+                    # Vor dem Aneinanderreihen wird das Format nochmal geprüft: ein falscher
+                    # Kanalwert oder eine andere Abtastrate würde den gesamten Klang verschieben.
                     with wave.open(str(normalized), "rb") as source:
                         if (
                             source.getnchannels() != 1
@@ -223,6 +274,7 @@ def synthesize_file(
                 except wave.Error as error:
                     raise SynthesisError(f"Audio-Chunk {index} ist unlesbar") from error
                 if pause:
+                    # Stille als Samples: 2 Byte je Sample bei 16 Bit und mono.
                     combined.writeframes(
                         bytes(round(TARGET_SAMPLE_RATE * pause) * 2)
                     )
@@ -235,6 +287,7 @@ def synthesize_file(
         if output_format == "mp3":
             _convert_mp3(temporary_output, temporary_mp3)
             try:
+                # Gegenprobe: die MP3 muss decodierbar sein, sonst wäre die abgelegte Datei nutzlos.
                 normalize_audio(temporary_mp3, work_dir / "verify-mp3.wav")
             except AudioError as error:
                 raise SynthesisError("Erzeugte MP3-Datei ist nicht dekodierbar") from error
@@ -252,6 +305,8 @@ def synthesize_file(
     except OutputError as error:
         raise SynthesisError(str(error)) from error
     finally:
+        # Aufgeräumt wird in jedem Fall, auch bei Abbruch: Tempordateien und Blocks gehören
+        # nicht zum fertigen Bestand.
         temporary_output.unlink(missing_ok=True)
         temporary_mp3.unlink(missing_ok=True)
         for chunk_path in chunk_paths:

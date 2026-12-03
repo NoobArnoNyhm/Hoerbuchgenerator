@@ -1,3 +1,9 @@
+"""Aufträge für das Transkribieren von Audiodateien.
+
+Der Upload wird zuerst in einem Auftragsordner abgelegt, dann arbeitet der Worker im
+Hintergrund. Der HTTP-Aufruf endet früh: er meldet den Auftrag, nicht das Ergebnis.
+"""
+
 import asyncio
 from collections.abc import Callable
 import logging
@@ -23,10 +29,16 @@ def create_transcription_job_handler(
     root: Path,
     voice_service_available: Callable[[], bool],
 ):
+    """Auftragsannahme für Transkriptionen erzeugen."""
     async def accept_transcription_upload(
         filename: str,
         read_chunk: Callable[[int], Any],
     ) -> dict[str, str]:
+        """Prüfen, ablegen und Auftrag starten.
+
+        Das Prüfen kommt vor dem Reservieren: sonst wäre ein Auftragsplatz belegt und
+        sofort wieder frei, obwohl gar nichts begonnen wurde.
+        """
         if not voice_service_available():
             raise HTTPException(
                 status_code=503,
@@ -40,6 +52,8 @@ def create_transcription_job_handler(
                 detail={"code": "unsupported_audio_format"},
             )
 
+        # Ohne Worker wird die Transkription im eigenen Prozess versucht; fehlt beides,
+        # ist das ein Grund für 503 und nicht für einen Auftrag.
         if app.state.voice_worker is None and not callable(
             getattr(app.state.voice_profiles, "transcribe_audio", None)
         ):
@@ -59,6 +73,7 @@ def create_transcription_job_handler(
         work_root = root / "work" / job["id"]
         staged_upload: Path | None = None
         try:
+            # Ablegen in Teilen, damit eine große Datei nicht vollständig im Speicher steht.
             work_root.mkdir(parents=True, exist_ok=True)
             descriptor, staged_name = tempfile.mkstemp(
                 prefix="transcription-upload-",
@@ -75,6 +90,8 @@ def create_transcription_job_handler(
                             detail={"code": "invalid_upload"},
                         )
                     size += len(chunk)
+                    # Die Grenze wird beim Lesen geprüft, nicht erst danach: eine Datei, die
+                    # schon zu groß ist, wird nicht weitergeschrieben.
                     if size > MAX_UPLOAD_BYTES:
                         raise HTTPException(
                             status_code=413,
@@ -87,6 +104,8 @@ def create_transcription_job_handler(
                     detail={"code": "empty_audio"},
                 )
         except HTTPException:
+            # Jede Fehlerart schließt den Auftrag ab und räumt den Arbeitsordner auf; die
+            # ursprüngliche Fehlerart bleibt erhalten, damit der Client den Grund sieht.
             await app.state.jobs.finish(
                 job["id"],
                 "failed",
@@ -127,9 +146,11 @@ def create_transcription_job_handler(
             ) from error
 
         async def run_transcription() -> None:
+            """Im Hintergrund transkribieren und den Auftrag abschließen."""
             job_id = job["id"]
             cancel_event = app.state.jobs.cancel_event(job_id)
             try:
+                # Der Auftrag kann zwischen Annahme und Start schon abgebrochen worden sein.
                 if not await app.state.jobs.update(job_id, "transcribing"):
                     await app.state.jobs.finish(job_id, "cancelled")
                     return
@@ -141,6 +162,8 @@ def create_transcription_job_handler(
                         cancel_event=cancel_event,
                     )
                 else:
+                    # Behelfsweg ohne Workerprozess (zum Beispiel im Test); das Ergebnis wird
+                    # auf dieselbe Form gebracht wie die Workerantwort.
                     transcription = await asyncio.to_thread(
                         app.state.voice_profiles.transcribe_audio,
                         staged_upload,
@@ -158,6 +181,8 @@ def create_transcription_job_handler(
             except VoiceWorkerCancelled:
                 await app.state.jobs.finish(job_id, "cancelled")
             except VoiceWorkerError as error:
+                # Der Stand des Workers wird aktualisiert: ein ausgefallener Worker macht die
+                # Anwendung wieder als nicht initializing sichtbar.
                 app.state.voice_available = app.state.voice_worker.ready
                 if not app.state.voice_available:
                     app.state.model_names = {"qwen": None, "whisper": None}
@@ -186,8 +211,11 @@ def create_transcription_job_handler(
                     error="Interner Fehler bei der Transkription",
                 )
             finally:
+                # Der Arbeitsordner wird in jedem Fall entfernt, auch bei Erfolg.
                 shutil.rmtree(work_root, ignore_errors=True)
 
+        # Die Task wird in einer Sammlung gehalten, damit sie nicht mitten in der Arbeit
+        # vom Speicher freigegeben wird; nach dem Ende wird sie wieder entfernt.
         task = asyncio.create_task(run_transcription())
         app.state.background_tasks.add(task)
         task.add_done_callback(app.state.background_tasks.discard)

@@ -1,3 +1,10 @@
+"""Speichern und Laden von Qwen-Stimmprofilen (Voice Prompt).
+
+Ein Stimmprofil besteht aus einem Sprecherverektor und optional Referenzcodes. Es
+wird als npz-Archiv abgelegt: Zahlenfelder plus JSON-Metadaten. `allow_pickle=False`
+ist zwingend, damit beim Laden kein Code aus der Datei ausgeführt wird.
+"""
+
 from dataclasses import dataclass
 import json
 import os
@@ -7,11 +14,17 @@ from typing import Any
 
 
 class VoicePromptError(ValueError):
-    pass
+    """Fachliche Ablehnung eines Stimmprofils (Form, Wertebereich, Datei)."""
 
 
 @dataclass(frozen=True)
 class VoicePrompt:
+    """Speicherform eines Stimmprofils.
+
+    `ref_code` kann fehlen, wenn das Modell nur den Sprecherverektor benutzt. Die
+    Modusflags sind gegeneinander geprüft: ein ICL-Prompt braucht einen Referenztext.
+    """
+
     ref_code: Any | None
     ref_spk_embedding: Any
     x_vector_only_mode: bool
@@ -20,12 +33,19 @@ class VoicePrompt:
 
 
 def _array(value: Any, name: str, *, optional: bool = False):
+    """Feldwert in ein zusammenhängendes Zahlenarray überführen.
+
+    Torch-Tensoren werden über `detach().cpu()` zuerst vom Gerät genommen, erst dann
+    entsteht ein NumPy-Array. Ohne diese Umwandlung wäre das Ergebnis gerätegebunden
+    und in einer gespeicherten Datei nicht mehr nutzbar.
+    """
     if value is None and optional:
         return None
     try:
         import numpy as np
 
         if hasattr(value, "detach"):
+            # Torch-Tensor: erst vom Gerät lösen, dann nach NumPy überführen.
             tensor = value.detach().cpu()
             try:
                 value = tensor.numpy()
@@ -35,6 +55,7 @@ def _array(value: Any, name: str, *, optional: bool = False):
     except Exception as error:
         raise VoicePromptError(f"Qwen-Promptfeld '{name}' ist kein Tensor/Array") from error
 
+    # Object-Dtype würde beim Laden Pickle bedeuten und ist deshalb verboten.
     if result.size == 0 or result.dtype.hasobject or not np.issubdtype(result.dtype, np.number):
         raise VoicePromptError(f"Qwen-Promptfeld '{name}' ist leer oder ungueltig")
     if np.issubdtype(result.dtype, np.floating) and not np.isfinite(result).all():
@@ -43,10 +64,15 @@ def _array(value: Any, name: str, *, optional: bool = False):
 
 
 class VoicePromptStore:
+    """Dateiformat für Stimmprofile, versioniert über die Metadaten."""
+
+    # Version in den Metadaten, damit eine ältere oder fremde Datei auffällt.
     SCHEMA_VERSION = 1
 
     @staticmethod
     def _validate_modes(x_vector_only_mode: bool, icl_mode: bool, ref_text: str | None) -> None:
+        # Die Flags dürfen nicht gleich sein: ein Prompt ist entweder Vektor-only
+        # oder In-Context, niemals beides zugleich.
         if not isinstance(x_vector_only_mode, bool) or not isinstance(icl_mode, bool):
             raise VoicePromptError("Qwen-Prompt-Modusflags muessen boolesch sein")
         if x_vector_only_mode == icl_mode:
@@ -56,6 +82,12 @@ class VoicePromptStore:
 
     @classmethod
     def save(cls, path: Path, prompt: VoicePrompt) -> None:
+        """Atomar schreiben: zuerst Temporärdatei, dann umbenennen.
+
+        Das verhindert halbe Dateien, wenn ein Schreibvorgang mitten in der
+        Veröffentlichung eines Profils abbricht. `fsync` stellt sicher, dass die Daten
+        auf der Platte sind, bevor die Datei für andere sichtbar wird.
+        """
         import numpy as np
 
         cls._validate_modes(prompt.x_vector_only_mode, prompt.icl_mode, prompt.ref_text)
@@ -71,6 +103,8 @@ class VoicePromptStore:
             arrays["ref_code"] = _array(prompt.ref_code, "ref_code")
             if not np.issubdtype(arrays["ref_code"].dtype, np.integer):
                 raise VoicePromptError("Qwen-Referenzcodes muessen ganzzahlig sein")
+        # Metadaten liegen als JSON in einem NumPy-Array, damit das Archiv nur
+        # binäre Felder enthält und ohne Pickle lesbar bleibt.
         arrays["metadata"] = np.asarray(
             json.dumps(
                 {
@@ -98,6 +132,7 @@ class VoicePromptStore:
                 np.savez_compressed(temporary, **arrays)
                 temporary.flush()
                 os.fsync(temporary.fileno())
+            # os.replace ist auf demselben Dateisystem ein atomarer Austausch.
             os.replace(temporary_path, path)
         except OSError as error:
             raise VoicePromptError("Qwen-Prompt konnte nicht gespeichert werden") from error
@@ -107,12 +142,19 @@ class VoicePromptStore:
 
     @classmethod
     def load(cls, path: Path) -> VoicePrompt:
+        """Stimmprofil aus dem npz-Archiv lesen und gegen das Schema prüfen.
+
+        `allow_pickle=False` ist der Sicherheitspunkt: eine manipulierte Datei könnte
+        sonst beim Lesen Code ausführen. Die Feldtypen werden hier geprüft, weil das
+        Modell später Zahlenfelder und keine Objekte erwartet.
+        """
         import numpy as np
 
         try:
             with np.load(Path(path), allow_pickle=False) as archive:
                 if "metadata" not in archive or "ref_spk_embedding" not in archive:
                     raise VoicePromptError("Qwen-Promptdatei enthaelt erforderliche Felder nicht")
+                # .item() holt den JSON-Text aus dem 0-dimensionalen Array zurück.
                 metadata = json.loads(str(archive["metadata"].item()))
                 if metadata.get("schema_version") != cls.SCHEMA_VERSION:
                     raise VoicePromptError("Qwen-Promptdatei hat eine unbekannte Schema-Version")
@@ -134,6 +176,8 @@ class VoicePromptStore:
                     raise VoicePromptError("Qwen-Promptdatei hat ungueltigen Referenztext")
                 cls._validate_modes(x_vector_only_mode, icl_mode, ref_text)
         except VoicePromptError:
+            # Fachfehler unverändert durchreichen, statt sie in die allgemeine
+            # "unlesbare Datei"-Meldung umzuformulieren.
             raise
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
             raise VoicePromptError("Qwen-Promptdatei ist unlesbar oder ungueltig") from error

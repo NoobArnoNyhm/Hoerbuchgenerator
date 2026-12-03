@@ -1,16 +1,33 @@
+"""Wörter für die Oberfläche in Deutsch und Englisch.
+
+Die Texte sind nach Gebrauch gruppiert: app, button, voice, synthesis, transcription,
+language, error, status, output. Die Gruppen sagen, an welcher Stelle der Oberfläche ein Wort
+gebraucht wird.
+
+Ein Teil der Werte ist kein vollständiger Satz, sondern ein Anfang, der zur Laufzeit mit
+einem Wert ergänzt wird. Solche Werte enden deshalb auf einem Doppelpunkt oder Leerzeichen.
+"""
+
 import gradio as gr
 
 
+# Sprachen, die die Oberfläche anbietet. Beide müssen dieselben Schlüssel haben.
 UI_LOCALES = ("de", "en")
+# Name im Speicher des Browsers; deshalb bleibt die Sprache nach einem Neuladen erhalten.
 UI_LANGUAGE_STORAGE_KEY = "hoerbuchgenerator.ui-language"
 
+# Beide Sprachen müssen denselben Schlüsselbestand haben. Fehlt ein Schlüssel, zeigt die
+# Oberfläche den Schlüssel selbst statt eines Wortes.
 TRANSLATIONS = {
     "de": {
+        # Die Gruppennamen entsprechen den Bereichen der Oberfläche.
         "app.title": "Hoerbuchgenerator",
         "app.heading": "# Hoerbuchgenerator",
         "app.loading": "Modelle und Auftragsstatus werden geladen ...",
         "app.ready_models": "**Bereit** · Modelle: ",
         "app.loading_models": "**Modelle werden geladen** · Modelle: ",
+        # Diese Gruppe ist der laufende Stand: Der Anfang wird zur Laufzeit mit Zahlen oder
+        # Namen ergänzt.
         "app.active.voice_progress": "**Stimmerstellung laeuft · Schritte: ",
         "app.active.synthesis_progress": "**Sprachsynthese laeuft · Chunks: ",
         "app.active.transcription_progress": "**Audio wird transkribiert**",
@@ -30,6 +47,8 @@ TRANSLATIONS = {
         "voice.name.label": "Stimmenname",
         "voice.name.placeholder": "Zum Beispiel: Meine Stimme",
         "voice.reference.label": "Referenzaufnahme (WAV oder MP3)",
+        # Die Rechteerklärung gehört in den Stimmenbereich: eine fremde Stimme darf ohne
+        # Einwilligung nicht geklont werden, und die Oberfläche soll das vor dem Hochladen zeigen.
         "voice.consent": (
             "**Achtung: Keine fremden Stimmen ohne Einwilligung verwenden!**\n\n"
             "Das Klonen und Verwenden einer fremden Stimme ohne Einwilligung "
@@ -82,6 +101,8 @@ TRANSLATIONS = {
         "transcription.start_failed": "Transkription konnte nicht gestartet werden: ",
         "transcription.file_unreadable": "Die hochgeladene Audiodatei ist nicht lesbar.",
         "transcription.accepted": "Transkriptionsauftrag angenommen.",
+        # Diese Gruppe spiegelt die Fehlerwerte der Annahme: Ein Fehlerwert aus der Antwort kann
+        # direkt als Wort gezeigt werden.
         "error.busy": "Ein anderer Auftrag laeuft bereits.",
         "error.voice_service_not_initialized": "Der Sprachdienst ist noch nicht bereit.",
         "error.invalid_voice_name": "Der Stimmenname ist ungueltig: ",
@@ -111,6 +132,8 @@ TRANSLATIONS = {
         "error.output_invalid_target": "Ungueltiges Ausgabeziel.",
         "error.output_io_failed": "Der Hoerbuchbestand konnte nicht verarbeitet werden.",
         "error.unknown": "Unbekannter Fehler",
+        # Diese Gruppe ist der Auftragstand. Die Texte sind Anfänge, weil Zahlen, Namen und
+        # Fehlerwerte erst zur Laufzeit dazukommen.
         "status.voice_catalog_invalid": "Stimmenprofil ist ungueltig: ",
         "status.voice_created": "Stimme erstellt: ",
         "status.voice_failed": "Fehler bei der Stimmerstellung: ",
@@ -155,6 +178,7 @@ TRANSLATIONS = {
         "output.delete_error": "Loeschen fehlgeschlagen: ",
         "output.view_error": "Hoerbuchansicht konnte nicht geladen werden: ",
     },
+    # Englische Fassung. Der Schlüsselbestand ist identisch; nur die Werte sind übersetzt.
     "en": {
         "app.title": "Audiobook Generator",
         "app.heading": "# Audiobook Generator",
@@ -306,6 +330,8 @@ TRANSLATIONS = {
     },
 }
 
+# Die Prüfung geschieht beim Import: Ein Schlüssel, der nur in einer Sprache steht, fällt
+# gleich auf, nicht erst beim Anzeigen.
 if set(TRANSLATIONS["de"]) != set(TRANSLATIONS["en"]):
     raise RuntimeError("Die UI-Uebersetzungsschluessel fuer de und en stimmen nicht ueberein.")
 
@@ -313,8 +339,16 @@ GRADIO_I18N = gr.I18n(**TRANSLATIONS)
 
 
 def ui_text(key: str):
+    """Wort zu einem Schlüssel holen.
+
+    Die Sprache wird nicht mitgegeben; sie kommt aus der Einstellung der Oberfläche.
+    """
     return GRADIO_I18N(key)
 
 
 def ui_text_with_value(key: str, value: str):
+    """Wort mit einem Wert ergänzen, zum Beispiel eine Zahl oder einen Namen.
+
+    Nur der feste Teil ist übersetzt; der bewegliche Teil bleibt, wie er ist.
+    """
     return GRADIO_I18N(key) + value

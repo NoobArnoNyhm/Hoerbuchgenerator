@@ -1,3 +1,13 @@
+"""Katalog der fertigen Hörbücher.
+
+Der Katalog besteht aus dem Output-Ordner und einer JSON-Datei, die jedem Eintrag eine
+Erstellungszeit und eine Version zuordnet. Die Version ist ein Hash aus Gerät, Inode,
+Größe und Änderungszeit; sie ändert sich, sobald die Datei selbst geändert wird, auch
+wenn der Name gleich bleibt. Dadurch können Client und Server denselben Stand prüfen.
+
+Alle Zugriffe laufen über einen Lock, weil der Katalog aus mehreren HTTP-Threads benutzt wird.
+"""
+
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -16,6 +26,12 @@ logger = logging.getLogger(__name__)
 
 
 class OutputError(RuntimeError):
+    """Fachlicher Katalogfehler mit HTTP-Status.
+
+    Der Status gehört zum Fehler, damit die API den passenden Code senden kann, ohne
+    ihn hier zu erraten; die Botschaft bleibt allgemein und nennt keine Dateipfade.
+    """
+
     def __init__(self, code: str, message: str, status: int = 500):
         super().__init__(message)
         self.code = code
@@ -23,6 +39,8 @@ class OutputError(RuntimeError):
 
 
 class OutputEntry(TypedDict):
+    """Eintrag, so wie er in der API Antwort steht."""
+
     name: str
     format: str
     created_at: str
@@ -31,12 +49,24 @@ class OutputEntry(TypedDict):
 
 
 class _Record(TypedDict):
+    """Katalogeintrag für eine Datei: Erstellungszeit, Identität und Versionsschlüssel.
+
+    `generation` bleibt auch dann gleich, wenn eine Datei ersetzt wird; die Version
+    besteht zusätzlich aus Größe und Änderungszeit, deshalb ändert sie sich bei Inhalt.
+    """
+
     created_ns: int
     identity: str
     generation: str
 
 
 def _allowed_name(name: str) -> bool:
+    """Namen akzeptieren, die als Datei im Output-Ordner sicher sind.
+
+    Der Name darf nicht mit einem Punkt beginnen (keine Verstecke), keine Pfadteile
+    enthalten (kein `..`, kein absolutes Ziel) und keine Steuerzeichen haben. Erlaubt
+    sind nur die Endungen .wav und .mp3.
+    """
     return (
         bool(name)
         and not name.startswith(".")
@@ -47,15 +77,24 @@ def _allowed_name(name: str) -> bool:
 
 
 def _identity(info: os.stat_result) -> str:
+    """Identität einer Datei: Gerät plus Inode. Eine umbenannte Datei bleibt dieselbe Datei."""
     return f"{info.st_dev}:{info.st_ino}"
 
 
 def _version(info: os.stat_result, record: _Record) -> str:
+    """Version einer Datei: Hash aus Generation, Identität, Größe und Änderungszeit."""
     value = f"{record['generation']}:{_identity(info)}:{info.st_size}:{info.st_mtime_ns}"
     return hashlib.sha256(value.encode()).hexdigest()
 
 
 class OutputCatalog:
+    """Liest, prüft und schreibt den Katalog.
+
+    Die JSON-Datei ist kein Selbstzweck: sie erhält Erstellungszeit und Version, die
+    ein einfacher Directory-Scan nicht liefern kann. Fehlt ein Eintrag, wird er beim
+    nächsten Scan ergänzt.
+    """
+
     def __init__(self, root: Path):
         self.directory = root / "output"
         self._index = root / "config" / "output-catalog.json"
@@ -63,16 +102,19 @@ class OutputCatalog:
         self._last_publication_ns = 0
 
     def _check_directory(self) -> None:
+        """Symbolische Links im Output-Ordner sind ausgeschlossen."""
         if self.directory.is_symlink():
             raise OutputError("output_unavailable", "Output darf kein symbolischer Link sein.")
 
     def _path(self, name: str) -> Path:
+        """Dateiweg für einen Namen; unbekannte Namen führen zu 404, nicht zu einem Pfad außerhalb."""
         if not _allowed_name(name):
             raise OutputError("output_not_found", "Hoerbuch nicht gefunden.", 404)
         self._check_directory()
         return self.directory / name
 
     def _stat(self, name: str) -> os.stat_result:
+        """Dateiinfos lesen; eine Verlinkung wird nicht als reguläre Datei akzeptiert."""
         try:
             info = self._path(name).lstat()
         except FileNotFoundError as error:
@@ -82,6 +124,12 @@ class OutputCatalog:
         return info
 
     def _read(self) -> dict[str, _Record]:
+        """Katalogdatei lesen und jeden Eintrag auf Plausibilität prüfen.
+
+        Die Prüfung ist streng, weil die Datei von außen verändert werden kann: Zahlen
+        müssen ganze Zahlen im 64-Bit-Bereich sein, Namen müssen die Regeln erfüllen.
+        Eine fehlende Datei ist kein Fehler, sie ist ein leerer Katalog.
+        """
         if self._index.is_symlink() or self._index.parent.is_symlink():
             raise OutputError("output_catalog_invalid", "Der Output-Katalog ist ungueltig.")
         try:
@@ -115,6 +163,12 @@ class OutputCatalog:
         return records
 
     def _write(self, records: dict[str, _Record]) -> None:
+        """Katalogdatei atomar schreiben.
+
+        Datei exklusiv anlegen, schreiben, fsync, dann umbenennen. Ein Leser sieht entweder
+        die alte oder die neue Datei, nie eine halb geschriebene. Das Absichern ist nötig,
+        weil die Datei für die Version die Änderungszeit trägt.
+        """
         self._index.parent.mkdir(parents=True, exist_ok=True)
         temporary = self._index.with_name(f".output-catalog-{uuid4().hex}.tmp")
         try:
@@ -125,12 +179,19 @@ class OutputCatalog:
                     "files": records,
                 }, target, ensure_ascii=True)
                 target.flush()
+                # Daten und Datei-Existenz müssen auf dem Medium ankommen, bevor umbenannt wird.
                 os.fsync(target.fileno())
             temporary.replace(self._index)
         finally:
             temporary.unlink(missing_ok=True)
 
     def _sync(self) -> tuple[dict[str, _Record], dict[str, os.stat_result]]:
+        """Ordner scannen und den Katalog abgleichen.
+
+            Dateien ohne Katalogeintrag bekommen Erstellungszeit und Version.
+            Der Katalog wird nur geschrieben, wenn sich etwas geändert hat; ein bloßes
+            Auflisten schreibt also nichts.
+        """
         self._check_directory()
         previous = self._read()
         records: dict[str, _Record] = {}
@@ -147,6 +208,8 @@ class OutputCatalog:
                     continue
                 record = previous.get(path.name)
                 if record is None or record["identity"] != _identity(info):
+                    # Erstellungszeit ist nicht auf jedem System verfügbar; ohne sie wird die
+                    # Änderungszeit benutzt.
                     created_ns = getattr(info, "st_birthtime_ns", None)
                     if created_ns is None:
                         birthtime = getattr(info, "st_birthtime", None)
@@ -166,6 +229,7 @@ class OutputCatalog:
         return records, infos
 
     def list(self) -> list[OutputEntry]:
+        """Katalog auflisten, neueste Datei zuerst."""
         try:
             with self._lock:
                 records, infos = self._sync()
@@ -187,6 +251,11 @@ class OutputCatalog:
             self._raise_error(error)
 
     def get(self, name: str, version: str | None = None) -> tuple[Path, str]:
+        """Einzelne Datei prüfen, optional gegen die mitgeschickte Version.
+
+        Die Datei wird zweimal geprüft: vor und nach dem Abgleich. Der zweite Blick ist
+        nötig, weil zwischen Scan und Antwort eine Datei ersetzt worden sein kann.
+        """
         try:
             with self._lock:
                 self._stat(name)
@@ -202,6 +271,11 @@ class OutputCatalog:
             self._raise_error(error)
 
     def delete(self, name: str, if_match: str | None) -> None:
+        """Datei nur löschen, wenn die übermittelte Version noch aktuell ist.
+
+        Die Version ist Pflicht: ohne sie könnte ein veralteter Client die Datei löschen,
+        die gerade neu geschrieben wurde.
+        """
         try:
             with self._lock:
                 self._stat(name)
@@ -211,7 +285,8 @@ class OutputCatalog:
                 if if_match != f'"{current}"':
                     raise OutputError("output_changed", "Das Hoerbuch wurde geaendert. Bitte erneut auswaehlen.", 412)
                 path.unlink()
-                # A crash here leaves only a stale index entry, removed by the next scan.
+                # Ein Absturz an dieser Stelle hinterlässt höchstens einen veralteten
+                # Katalogeintrag, der beim nächsten Scan entfernt wird.
                 records = self._read()
                 records.pop(name, None)
                 try:
@@ -225,10 +300,17 @@ class OutputCatalog:
             self._raise_error(error)
 
     def publish(self, source: Path, destination: Path) -> None:
+        """Fertige Datei in den Katalog aufnehmen.
+
+        Die Absicht wird vor dem Hardlink in die Katalogdatei geschrieben. Fällt der
+        Link, wird die Katalogdatei zurückgesetzt. So bleibt der Katalog mit dem Ordner
+        im Einklang, selbst wenn zwischen den beiden Schritten etwas schiefläuft.
+        """
         try:
             with self._lock:
                 self.directory.mkdir(parents=True, exist_ok=True)
                 self._path(destination.name)
+                # Das Ziel muss im Output-Ordner liegen; ein anderer Zielordner wäre ein Pfadtrick.
                 if destination.parent.resolve() != self.directory.resolve():
                     raise OutputError("output_invalid_target", "Ungueltiges Output-Ziel.")
                 if destination.exists() or destination.is_symlink():
@@ -236,6 +318,8 @@ class OutputCatalog:
                 records, _ = self._sync()
                 previous = dict(records)
                 info = source.stat()
+                # Erstellungszeit immer streng größer als die vorherige: zwei Dateien können
+                # sonst dieselbe Erstellungszeit haben und die Sortierung wäre nicht eindeutig.
                 self._last_publication_ns = max(
                     time.time_ns(),
                     self._last_publication_ns + 1,
@@ -246,7 +330,7 @@ class OutputCatalog:
                     "identity": _identity(info),
                     "generation": uuid4().hex,
                 }
-                # Save the publication intent before making the audio visible.
+                # Absicht vor dem Hörbuch: der Katalog kennt die Datei, bevor sie sichtbar ist.
                 self._write(records)
                 try:
                     os.link(source, destination)
@@ -260,6 +344,11 @@ class OutputCatalog:
 
     @staticmethod
     def _raise_error(error: OSError | OutputError) -> NoReturn:
+        """Fehler in eine stabile API Antwort übersetzen.
+
+        Dateisystemfehler werden protokolliert, aber ihre Einzelheiten (Pfade, Rechte)
+        erscheinen nicht in der Antwort; es gibt einen allgemeinen Text.
+        """
         if isinstance(error, OutputError):
             if error.status >= 500:
                 logger.exception("Output-Katalog fehlgeschlagen: %s", error.code)

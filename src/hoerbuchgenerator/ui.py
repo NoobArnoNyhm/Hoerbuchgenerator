@@ -1,3 +1,10 @@
+"""Oberfläche aufbauen und Ereignisse verbinden.
+
+Die Funktionen für die Ereignisse kommen von außen (ui_callbacks), damit dieselbe
+Oberfläche mit einer Testimplementierung aufgebaut werden kann, ohne Modelle oder
+Dateisystem zu benutzen.
+"""
+
 from collections.abc import Callable
 from typing import Any
 
@@ -23,6 +30,12 @@ def create_ui(
     stream_job: Callable[..., Any],
     submit_transcription: Callable[..., Any],
 ) -> gr.Blocks:
+    """Oberfläche erstellen.
+
+    Zwei Speicherfelder (gr.State) begleiten die Sitzung: die Auftragsnummer und der
+    Zustand der Oberfläche. Beide sind nötig, weil ein Klick keine Werte aus dem Formular
+    übernimmt, sondern den laufenden Auftrag weiterverfolgt.
+    """
     with gr.Blocks(
         title=ui_text("app.title"),
         analytics_enabled=False,
@@ -71,6 +84,8 @@ def create_ui(
                     type="filepath",
                     interactive=False,
                 )
+            # Der Reiter mit der Hörbuchseite wird sofort aufgebaut, obwohl er nicht geöffnet
+            # ist: das eingebettete HTML und sein Skript brauchen ein vorhandenes Ziel.
             with gr.Tab(ui_text("synthesis.tab"), render_children=True):
                 gr.Markdown(ui_text("synthesis.heading"))
                 synthesis_text = gr.Textbox(
@@ -130,7 +145,11 @@ def create_ui(
                     lines=12,
                 )
         gr.HTML(LANGUAGE_CONTROL_HTML)
+        # Unsichtbares Feld, das nur als Auslöser dient: wenn ein Auftrag endet, wird sein
+        # Wert gesetzt und das Browser-Skript lädt die Hörbuchseite neu.
         output_refresh_signal = gr.Textbox(value="", visible=False)
+        # Diese Liste wird mehrfach benutzt, damit jedes Ereignis dieselben Felder aktualisiert
+        # und nicht jede Stelle eine eigene Auswahl pflegt.
         status_outputs = [
             job_id,
             status,
@@ -151,6 +170,8 @@ def create_ui(
         stream_outputs = [*status_outputs, output_refresh_signal]
         stream_inputs = [job_id, preview_voice, synthesis_voice]
 
+        # Nach dem Senden hängt die Ereigniskette an den Stream: der Auftrag läuft weiter und
+        # die Felder bleiben aktuell, ohne dass neu geklickt werden muss.
         create_event = create_button.click(
             submit_voice,
             inputs=[voice_audio, voice_name],
@@ -176,6 +197,7 @@ def create_ui(
                 transcription_status,
             ],
         )
+        # Der Aufruf beim Aufbau der Seite zeigt den Stand, ohne etwas zu senden.
         load_event = ui.load(
             refresh_voice,
             inputs=[job_id, preview_voice, synthesis_voice, ui_state],
@@ -233,6 +255,8 @@ def create_ui(
         )
         ui.load(fn=None, js=OUTPUT_LIBRARY_REFRESH_JS)
         output_refresh_signal.change(fn=None, js=OUTPUT_LIBRARY_REFRESH_JS)
+    # Die Warteschlange erlaubt mehrere gleichzeitige Ereignisse; Verlauf wird nicht
+    # gespeichert, weil Formulare Audiodateien und Texte enthalten.
     ui.queue(api_open=False)
     ui.run_history = False
     return ui

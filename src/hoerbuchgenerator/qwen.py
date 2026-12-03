@@ -1,3 +1,10 @@
+"""Adapter um das Qwen3-TTS-Modell (Stimmklonierung).
+
+Der Adapter umgibt das eigentliche Modellpaket `qwen-tts`. Er prueft zuerst den
+lokalen Cache, erzwingt den Offline-Modus und normalisiert die Ergebnisform, damit
+der Rest der Anwendung nicht von den Modellinternen Details abhaengt.
+"""
+
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -7,10 +14,14 @@ from hoerbuchgenerator.model_cache import incomplete_model_files
 from hoerbuchgenerator.voice_prompt import VoicePrompt, VoicePromptError, VoicePromptStore
 
 
+# Unterstützte Basismodelle. Nur diese Namen werden akzeptiert, weil sie ohne
+# vorgeladenes Stimmprofil auskommen und den Prompt selbst erzeugen.
 QWEN_BASE_MODELS = (
     "Qwen3-TTS-12Hz-0.6B-Base",
     "Qwen3-TTS-12Hz-1.7B-Base",
 )
+# Mindestens nötige Dateien im Modellordner. Fehlt eine davon, ist der Cache
+# unvollständig und ein Offline-Start würde erst beim Laden auffallen.
 QWEN_REQUIRED_FILES = (
     "config.json",
     "generation_config.json",
@@ -23,11 +34,17 @@ QWEN_REQUIRED_FILES = (
 
 
 class QwenError(RuntimeError):
-    pass
+    """Fachlicher Fehler rund um das Qwen-Modell (Cache, Laden, Synthese)."""
 
 
 @contextmanager
 def _offline_model_loading() -> Iterator[None]:
+    """Schaltet den Hugging-Face-Onlinezugriff für die Dauer des Ladens ab.
+
+    Die Runtime soll ohne Netzwerk laufen. Die Variablen werden nach dem Laden
+    auf ihren früheren Wert zurückgesetzt, damit dieser Nebenffekt die Umgebung
+    des Aufrufers nicht dauerhaft verändert.
+    """
     keys = ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
     previous = {key: os.environ.get(key) for key in keys}
     for key in keys:
@@ -37,12 +54,19 @@ def _offline_model_loading() -> Iterator[None]:
     finally:
         for key, value in previous.items():
             if value is None:
+                # Variable war vorher nicht gesetzt: nicht wieder setzen, sondern entfernen.
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
 
 
 class QwenModelProtocol:
+    """Minimaler Schnitt, den der Adapter vom Modell erwartet.
+
+    Über ein Protokoll statt einer Vererbung bleibt der Adapter testbar, ohne das
+    echte Modellpaket installiert zu haben.
+    """
+
     device: Any
 
     def create_voice_clone_prompt(self, **kwargs): ...
@@ -51,16 +75,20 @@ class QwenModelProtocol:
 
 
 class QwenTTSAdapter:
+    """Fachlicher Zugriff auf ein geladenes Qwen-Modell."""
+
     def __init__(
         self,
         model: QwenModelProtocol,
         tensor_factory: Callable[[Any, Any], Any] | None = None,
     ):
         self._model = model
+        # Die Tensorfabrik ist austauschbar, damit Tests ohne Torch auskommen.
         self._tensor_factory = tensor_factory or self._torch_tensor
 
     @staticmethod
     def _torch_tensor(array: Any, device: Any) -> Any:
+        # Import bewusst innerhalb der Funktion: Torch ist nur zur Laufzeit nötig.
         import torch
 
         return torch.as_tensor(array, device=device)
@@ -74,6 +102,7 @@ class QwenTTSAdapter:
         loader: Callable[..., QwenModelProtocol] | None = None,
         loader_kwargs: dict[str, Any] | None = None,
     ) -> "QwenTTSAdapter":
+        # Modellname gegen die freigegebene Liste prüfen, bevor irgendwas gelesen wird.
         if model_name not in QWEN_BASE_MODELS:
             raise QwenError(f"Nicht unterstuetztes Qwen-Base-Modell: {model_name}")
         model_path = Path(models_dir) / model_name
@@ -92,8 +121,10 @@ class QwenTTSAdapter:
             loader = Qwen3TTSModel.from_pretrained
 
         kwargs = dict(loader_kwargs or {})
+        # Der Pfad kommt aus der validierten Modellwahl, nicht aus Benutzereingaben.
         if "pretrained_model_name_or_path" in kwargs:
             raise QwenError("Der Modellpfad wird aus der validierten Modellwahl gesetzt")
+        # Offline-Zusage: keine Nachladefrage an Hugging Face während des Betriebs.
         kwargs["local_files_only"] = True
 
         try:
@@ -104,6 +135,11 @@ class QwenTTSAdapter:
         return cls(model)
 
     def create_voice_prompt(self, reference_audio: Path, transcript: str) -> VoicePrompt:
+        """Stimmprofil aus Referenzaudio und Transkript erzeugen.
+
+        `x_vector_only_mode=False` ist wichtig: ohne In-Context-Prompt wäre nur ein
+        Sprechervektor vorhanden, was die Klangtreue deutlich verringert.
+        """
         if not transcript.strip():
             raise QwenError("Das Referenztranskript darf nicht leer sein")
         try:
@@ -114,6 +150,8 @@ class QwenTTSAdapter:
             )
         except Exception as error:
             raise QwenError("Qwen konnte das Stimmenprompt nicht aus dem Referenzaudio erstellen") from error
+        # Genau ein Prompt wird erwartet: mehrere Prompts sind ein Zeichen fuer eine
+        # geaenderte Modell-API und wuerden ein unbekanntes Format im Speicher hinterlassen.
         if len(items) != 1:
             raise QwenError("Qwen lieferte nicht genau ein Stimmenprompt")
 
@@ -136,6 +174,11 @@ class QwenTTSAdapter:
             raise QwenError(str(error)) from error
 
     def load_voice_prompt(self, path: Path) -> VoicePrompt:
+        """Gespeichertes Stimmprofil laden und in Modellform zurückbringen.
+
+        Die Datei hält Listen (JSON-tauglich); das Modell braucht Tensorobjekte auf
+        seinem Gerät. Diese Umwandlung passiert hier, nicht im Store.
+        """
         try:
             prompt = VoicePromptStore.load(path)
             return VoicePrompt(
@@ -152,6 +195,12 @@ class QwenTTSAdapter:
             raise QwenError("Qwen-Prompt konnte nicht fuer das Modell wiederhergestellt werden") from error
 
     def synthesize(self, text: str, language: str, prompt: VoicePrompt):
+        """Einen Textabschnitt mit dem Stimmprofil in Audio umwandeln.
+
+        Rückgabe ist `(audio, sample_rate)`. Vorher wird geprüft, dass das Ergebnis
+        ein endliches, eindimensionales Zahlenarray ist - fehlerhafte Modellwerte würden
+        sonst bis ins WAV-Schreiben durchgereicht.
+        """
         if not isinstance(text, str) or not text.strip() or not isinstance(language, str) or not language.strip():
             raise QwenError("Synthesetext und Sprache muessen angegeben sein")
         try:

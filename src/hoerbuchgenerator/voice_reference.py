@@ -1,3 +1,10 @@
+"""Vorbereitung eines Stimmen-Uploads (Referenzaufnahme für ein Stimmprofil).
+
+Die Stufe zwischen Upload und Stimmprofil: Datei sichern, normalisieren, transkribieren,
+Referenzfenster wählen. Das Ergebnis ist eine `PreparedVoiceReference`, die im
+Arbeitsverzeichnis abgelegt bleibt und später vom Stimmprofil veröffentlicht wird.
+"""
+
 from dataclasses import dataclass
 from pathlib import Path
 import shutil
@@ -21,15 +28,21 @@ from hoerbuchgenerator.whisper import (
 
 
 class VoiceReferenceError(ValueError):
-    pass
+    """Fachliche Ablehnung eines Uploads (Name, Dateiformat, Größe, Fenster)."""
 
 
 class VoiceTranscriptionError(RuntimeError):
-    pass
+    """Fehler während der Transkription; bewusst getrennt vom Ablehnungsfall."""
 
 
 @dataclass(frozen=True)
 class PreparedVoiceReference:
+    """Aufbereitete Referenzaufnahme inklusive Qualitätsvermerk.
+
+    Der `work_dir` bleibt erhalten, weil die Veröffentlichung des Profils daraus ihre
+    Dateien erzeugt und erst danach aufräumt.
+    """
+
     name: str
     slug: str
     audio: AudioMetadata
@@ -47,6 +60,8 @@ class PreparedVoiceReference:
 
 
 class VoiceReferenceService:
+    """Dienst zwischen Upload, Normalisierung und Referenzfenster-Auswahl."""
+
     def __init__(
         self,
         transcriber: FasterWhisperAdapter,
@@ -57,12 +72,15 @@ class VoiceReferenceService:
     ):
         if max_upload_bytes < 1:
             raise ValueError("max_upload_bytes muss mindestens 1 sein")
+        # Der Gate-Detektor ist austauschbar, damit Tests die Energiefenster ohne
+        # echte Messung einsetzen können.
         self._transcriber = transcriber
         self._max_upload_bytes = max_upload_bytes
         self._gate_detector = gate_detector
         self._min_edge_gap_ms = min_edge_gap_ms
 
     def transcribe_audio(self, audio_path: Path, work_dir: Path) -> Transcription:
+        """Aufnahme normalisieren und transkribieren, ohne Fenster auszuwählen. """
         try:
             normalized = normalize_audio(
                 audio_path,
@@ -80,6 +98,12 @@ class VoiceReferenceService:
         name: str,
         work_root: Path,
     ) -> PreparedVoiceReference:
+        """Upload vollständig aufbereiten.
+
+        Reihenfolge ist wichtig: erst sichern, dann normalisieren, dann transkribieren.
+        Nur die normalisierte 24-kHz-Mono-Spur darf an das Fenster und an Whisper
+        übergeben werden, weil die Energiefenster auf dieser Spur gemessen werden.
+        """
         if not isinstance(name, str) or not name.strip():
             raise VoiceReferenceError("Der Stimmenname darf nicht leer sein")
         try:
@@ -93,6 +117,8 @@ class VoiceReferenceService:
         if suffix not in {".wav", ".mp3"}:
             raise VoiceReferenceError("Erlaubt sind WAV- und MP3-Dateien")
 
+        # Eigener Unterordner je Upload: parallel laufende Uploads schreiben sich nicht
+        # gegenseitig, und eine fehlgeschlagene Verarbeitung kann gezielt entfernt werden.
         work_root = Path(work_root)
         try:
             work_root.mkdir(parents=True, exist_ok=True)
@@ -137,10 +163,17 @@ class VoiceReferenceService:
         except OSError as error:
             raise VoiceReferenceError("Stimmen-Upload konnte nicht verarbeitet werden") from error
         finally:
+            # Nur bei Erfolg bleibt das Arbeitsverzeichnis stehen; sonst wird es
+            # sofort aufgeräumt, damit halbe Uploads nicht im Cache verbleiben.
             if not completed:
                 shutil.rmtree(work_dir)
 
     def _save_upload(self, upload: BinaryIO, destination: Path) -> None:
+        """Upload in Blöcken schreiben und dabei die Obergrenze überwachen.
+
+        Blockweise statt komplett: eine zu große Datei wird nicht zuerst vollständig in
+        den Speicher geladen. Die Größe wird beim Schreiben geprüft, nicht vorher.
+        """
         size = 0
         try:
             with destination.open("wb") as target:
@@ -149,6 +182,7 @@ class VoiceReferenceService:
                     if chunk == b"":
                         break
                     if not isinstance(chunk, bytes):
+                        # Ein Textstrom wäre ein Zeichen für einen falschen Upload-Modus.
                         raise VoiceReferenceError("Der Stimmen-Upload enthaelt ungueltige Daten")
                     size += len(chunk)
                     if size > self._max_upload_bytes:
