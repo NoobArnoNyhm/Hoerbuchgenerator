@@ -146,7 +146,6 @@ class FasterWhisperAdapter:
                 task="transcribe",
                 word_timestamps=True,
                 vad_filter=True,
-                vad_offset=False,
                 log_progress=False,
             )
             # Segmente sind ein Generator; hier wird er bewusst einmal ausgewertet,

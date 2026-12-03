@@ -15,45 +15,42 @@ function createLibrary(libraryRoot) {
     const cancelButton = libraryRoot.querySelector(".output-cancel");
     const confirmButton = libraryRoot.querySelector(".output-confirm");
     const translations = JSON.parse(libraryRoot.dataset.translations);
+    const ui = window.__hoerbuchgeneratorUi;
     const rows = new Map();
-    let locale = "de";
     let selected = null;
     let inFlight = null;
 
-    function translate(key) {
-        return translations[locale][key] ?? key;
-    }
+    const word = (key) => ui.word(key, translations);
 
     function displayError(error) {
-        return error.code && translations[locale][`error.${error.code}`]
-            ? translate(`error.${error.code}`)
-            : error.message;
+        const code = error.code ? word(`error.${error.code}`) : "";
+        // Ein Schluessel, der als Wort zurueckkommt, ist kein Wort.
+        return error.code && code !== `error.${error.code}` ? code : error.message;
     }
 
-    function applyRowLocale(row, file) {
+    function applyRowWords(row, file) {
         row.querySelector("audio").setAttribute(
             "aria-label",
-            translate("output.audio_aria_prefix") + file.name,
+            word("output.audio_aria_prefix") + " " + file.name,
         );
         const download = row.querySelector(".output-download");
-        download.textContent = translate("output.download");
-        download.setAttribute("aria-label", file.name + translate("output.download.aria_suffix"));
+        download.textContent = word("output.download");
+        download.setAttribute("aria-label", file.name + word("output.download.aria_suffix"));
         const remove = row.querySelector(".output-remove");
-        remove.textContent = translate("output.delete");
-        remove.setAttribute("aria-label", file.name + translate("output.delete.aria_suffix"));
+        remove.textContent = word("output.delete");
+        remove.setAttribute("aria-label", file.name + word("output.delete.aria_suffix"));
         const playbackError = row.querySelector(".output-error");
         if (playbackError.textContent) {
-            playbackError.textContent = translate("output.playback_error");
+            playbackError.textContent = word("output.playback_error");
         }
     }
 
     function setLocale() {
-        locale = document.documentElement.lang === "en" ? "en" : "de";
         libraryRoot.querySelectorAll("[data-i18n-key]").forEach((element) => {
-            element.textContent = translate(element.dataset.i18nKey);
+            element.textContent = word(element.dataset.i18nKey);
         });
         for (const [row, file] of rows) {
-            applyRowLocale(row, file);
+            applyRowWords(row, file);
         }
         libraryRoot.style.visibility = "visible";
     }
@@ -77,7 +74,7 @@ function createLibrary(libraryRoot) {
         playbackError.className = "output-error";
         playbackError.setAttribute("role", "alert");
         audio.addEventListener("error", () => {
-            playbackError.textContent = translate("output.playback_error");
+            playbackError.textContent = word("output.playback_error");
         });
         player.append(audio, playbackError);
 
@@ -93,7 +90,7 @@ function createLibrary(libraryRoot) {
 
         row.append(name, player, download, remove);
         rows.set(row, file);
-        applyRowLocale(row, file);
+        applyRowWords(row, file);
         return row;
     }
 
@@ -132,14 +129,14 @@ function createLibrary(libraryRoot) {
     }
 
     async function update() {
-        status.textContent = translate("output.loading");
+        status.textContent = word("output.loading");
         status.setAttribute("role", "status");
         empty.hidden = true;
         try {
             const result = await request(LIBRARY_URL);
             reconcile(result.files);
         } catch (error) {
-            status.textContent = translate("output.load_error") + displayError(error);
+            status.textContent = word("output.load_error") + displayError(error);
             status.setAttribute("role", "alert");
         }
     }
@@ -191,7 +188,7 @@ function createLibrary(libraryRoot) {
             await refresh();
         } catch (error) {
             confirmButton.disabled = false;
-            dialogError.textContent = translate("output.delete_error") + displayError(error);
+            dialogError.textContent = word("output.delete_error") + displayError(error);
         }
     });
 

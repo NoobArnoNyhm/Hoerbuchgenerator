@@ -1,23 +1,34 @@
 # Hoerbuchgenerator
 
-Offline-Webanwendung fuer lokale Qwen3-TTS-Stimmklonierung und
+Offline-Webanwendung für lokale Qwen3-TTS-Stimmklonierung und
 Whisper-Transkription. Der Prototyp bietet einen asynchronen API-Ablauf zum
 Anlegen von Stimmenprofilen mit Transkript, wiederverwendbarem Qwen-Prompt und
-Beispielaudio. Die Gradio-Oberflaeche und die versionierte API verwenden
+Beispielaudio. Die Gradio-Oberfläche und die versionierte API verwenden
 denselben Stimmenauftrag und Jobstatus. Qwen und Whisper laufen in einem
-separaten Worker-Prozess. Hoerbuchsynthese ist verfuegbar; automatischer
-Modelldownload erfolgt ueber den separaten Online-Initialisierungsschritt.
+separaten Worker-Prozess. Hoerbuchsynthese ist verfügbar; automatischer
+Modelldownload erfolgt über den separaten Online-Initialisierungsschritt.
+
+## Handbücher
+
+Ein Handbuch ist je Sprache da, in echter Schreibweise, als Ausweis der Datei:
+
+- [BEDIENUNGSANLEITUNG.md](BEDIENUNGSANLEITUNG.md) – `Deutsch`
+- [USERMANUAL.md](USERMANUAL.md) – `English`
+- [MODE_EMPLOI.md](MODE_EMPLOI.md) – `Français`
+- [INSTRUKCJA_OBSLUGI.md](INSTRUKCJA_OBSLUGI.md) – `Polski`
+
+Die Handbücher sind im Aufbau gleich und verweisen aufeinander.
 
 ## Verantwortung und Einwilligung
 
 Fremde Stimmen duerfen nur mit ausdruecklicher Einwilligung der betroffenen
-Person fuer das Klonen und die beabsichtigte Nutzung verwendet werden.
-Eine Nutzung ohne Einwilligung kann illegal sein und Persoenlichkeitsrechte
+Person für das Klonen und die beabsichtigte Nutzung verwendet werden.
+Eine Nutzung ohne Einwilligung kann illegal sein und Persönlichkeitsrechte
 verletzen; eine Nutzung gegen den Willen der betroffenen Person ist moralisch
-hoechst verwerflich. Oeffentlich zugaengliche Aufnahmen sind keine
+höchst verwerflich. Öffentlich zugängliche Aufnahmen sind keine
 Einwilligung. Der Tab **Stimmsynthese** zeigt diesen Hinweis unmittelbar vor
 **Stimme erstellen** an. Eine tatsaechliche Einwilligung wird durch die
-Anwendung nicht technisch geprueft.
+Anwendung nicht technisch geprüft.
 
 ## Docker-Laufzeit
 
@@ -48,10 +59,10 @@ an `127.0.0.1:${APP_PORT}` gebunden; der Healthcheck wird nach dem Modellstart
 Beim App-Start erscheint im Dockerlog zusaetzlich zur Uvicorn-Bind-Adresse
 die Browseradresse `http://127.0.0.1:8000/ui`. Bei abweichendem `APP_PORT`
 zeigt sie den konfigurierten Host-Port an; der Container lauscht intern
-weiterhin auf Port 8000. Die Adresse gilt fuer den Docker-Host, nicht fuer
-Remote-Hosts oder Reverse-Proxys, und ist keine Meldung ueber
+weiterhin auf Port 8000. Die Adresse gilt für den Docker-Host, nicht für
+Remote-Hosts oder Reverse-Proxys, und ist keine Meldung über
 Modellbereitschaft. Bei direktem Uvicorn-Start mit abweichendem Port muss
-`APP_PORT` fuer die Loganzeige passend gesetzt werden; die Variable aendert
+`APP_PORT` für die Loganzeige passend gesetzt werden; die Variable aendert
 nicht den Uvicorn-Listen-Port.
 
 Der weitere Betrieb erfolgt direkt mit Docker Compose, ohne zusaetzliche
@@ -69,7 +80,7 @@ Backups dieses Verzeichnisses sind die Verantwortung des Betreibers.
 ## Voraussetzungen
 
 - Python 3.11 oder neuer
-- FFmpeg und FFprobe muessen fuer die Audioverarbeitung im `PATH` liegen
+- FFmpeg und FFprobe muessen für die Audioverarbeitung im `PATH` liegen
 
 ## Lokaler Prototyp
 
@@ -85,7 +96,7 @@ Status-Endpunkt ist <http://127.0.0.1:8000/api/v1/status>. Datenverzeichnisse
 werden beim Start unter `data/` erstellt; `APP_DATA_DIR` kann den Pfad
 ueberschreiben. Liegen beide lokalen Modelle in `data/models/`, werden Qwen
 `Qwen3-TTS-12Hz-0.6B-Base` und Whisper `base` beim Start geladen. Die Auswahl
-kann ueber `QWEN_MODEL` und `WHISPER_MODEL`, das Whisper-Geraet ueber
+kann über `QWEN_MODEL` und `WHISPER_MODEL`, das Whisper-Geraet über
 `WHISPER_DEVICE` und `WHISPER_COMPUTE_TYPE` konfiguriert werden. Qwen verwendet
 standardmaessig CUDA, BF16 und SDPA; `QWEN_DEVICE_MAP` kann das Geraet anpassen.
 Nicht unterstuetzte Modellnamen brechen den Start mit einer konkreten Meldung
@@ -110,10 +121,10 @@ in der UI als Vorschau abgespielt. Im dritten Tab **Audio zu Text** koennen Sie
 eine WAV- oder MP3-Datei vollstaendig mit Whisper transkribieren lassen. Der
 erkannte Text und die Sprache erscheinen nach Abschluss in der UI; der Auftrag
 teilt sich den globalen Auftragsslot und wird nicht als Datei gespeichert. Die
-Oberflaeche startet auf Deutsch. Ueber die Sprachauswahl am unteren Rand kann
+Oberfläche startet auf Deutsch. Über die Sprachauswahl am unteren Rand kann
 auf Englisch umgeschaltet werden; die Auswahl wird lokal im Browser gespeichert.
-Die UI-Sprache aendert weder die Synthese- noch die Transkriptionssprache. Die
-API-Aufrufe bleiben weiterhin verfuegbar:
+Die UI-Sprache ändert weder die Synthese- noch die Transkriptionssprache. Die
+API-Aufrufe bleiben weiterhin verfügbar:
 
 Stimme per REST anlegen:
 
@@ -131,7 +142,7 @@ globale Auftragsslot belegt. Nicht veroeffentlichte Profil- und Arbeitsdateien
 des abgebrochenen Auftrags werden entfernt.
 
 Vorhandene Profile samt Sprache, Modell und Beispielaudio-URL liefert
-`GET /api/v1/voices`. Das Beispiel ist ueber
+`GET /api/v1/voices`. Das Beispiel ist über
 `GET /api/v1/voices/{slug}/example` abrufbar; Transkript und Referenzaufnahme
 werden nicht in der Stimmenliste ausgegeben.
 
@@ -145,9 +156,9 @@ curl.exe -o kapitel_eins.wav `
   http://127.0.0.1:8000/api/v1/output/kapitel_eins.wav
 ```
 
-Mehrere TXT-, PDF- und EPUB-Dateien koennen gesammelt ueber
+Mehrere TXT-, PDF- und EPUB-Dateien koennen gesammelt über
 `POST /api/v1/synthesis/files` mit wiederholten `files=@kapitel.pdf`-Feldern
-eingereicht werden. PDFs werden ausschliesslich aus ihrem vorhandenen Textlayer
+eingereicht werden. PDFs werden ausschließlich aus ihrem vorhandenen Textlayer
 gelesen; es gibt keine OCR. Seitenkopf/-fusszeilen, EPUB-Navigation,
 semantische Kopf-/Fusszeilen und Seitenumbruchmarker werden ausgelassen.
 `voice` ist der Stimmen-Slug; `language` ist optional und akzeptiert einen
@@ -157,13 +168,13 @@ Chunks werden sequenziell synthetisiert, mit EBU-R128-Lautheitsnormalisierung
 auf -20 LUFS (True Peak -2 dBTP) und getesteten Pausen zusammengefuegt und erst
 nach Validierung atomar in `data/output/` veroeffentlicht.
 
-## Hoerbuchbestand
+## Hörbuchbestand
 
-Unten im Tab **Sprachsynthese** zeigt **Erstellte Hoerbuecher** alle regulaeren
+Unten im Tab **Sprachsynthese** zeigt **Erstellte Hörbücher** alle regulaeren
 WAV-/MP3-Dateien direkt aus `data/output/`, einschliesslich vorhandener und
 extern hinzugefuegter Dateien. Grossschreibung, Leerzeichen und Umlaute werden
-unterstuetzt. Unterverzeichnisse, versteckte Zwischendateien und symbolische
-Links werden nicht angezeigt oder ueber die Output-API bereitgestellt.
+unterstützt. Unterverzeichnisse, versteckte Zwischendateien und symbolische
+Links werden nicht angezeigt oder über die Output-API bereitgestellt.
 
 Die neueste Ausgabe steht oben. Ein atomar geschriebener Katalog unter
 `data/config/output-catalog.json` speichert die Veroeffentlichungsreihenfolge.
@@ -172,18 +183,18 @@ das Dateisystem sie bereitstellt, sonst einmalig deren Aenderungszeit als
 Naeherung. Linux-`ctime` wird nicht als Erstellungszeit verwendet. Spaetere
 Aenderungen und Neustarts aendern diese uebernommene Reihenfolge nicht.
 Den Katalog zusammen mit den Ausgaben sichern; unlesbare Kataloge werden
-ausdruecklich als Fehler gemeldet und nicht still ersetzt.
+ausdrücklich als Fehler gemeldet und nicht still ersetzt.
 
-Jede Zeile hat einen Audioplayer, **Herunterladen** und **Loeschen**.
-Die Player laden Medien erst bei Bedarf direkt ueber die Output-API, ohne
+Jede Zeile hat einen Audioplayer, **Herunterladen** und **Löschen**.
+Die Player laden Medien erst bei Bedarf direkt über die Output-API, ohne
 zusaetzliche Gradio-Audiokopie. Der vorhandene Zwei-Sekunden-Timer gleicht
 den Bestand ab; neue Bulk-Teilergebnisse erscheinen bereits waehrend eines
 laufenden Auftrags. Unveraenderte Player bleiben beim Einfuegen oder Entfernen
-anderer Zeilen erhalten. Wiedergabe, Download und Loeschen belegen keinen
+anderer Zeilen erhalten. Wiedergabe, Download und Löschen belegen keinen
 Inferenz-Auftragsslot.
 
-**Loeschen ist unwiderruflich.** Der Pflichtdialog nennt genau eine Datei;
-erst **Endgueltig loeschen** entfernt sie tatsaechlich aus Output.
+**Löschen ist unwiderruflich.** Der Pflichtdialog nennt genau eine Datei;
+erst **Endgültig löschen** entfernt sie tatsaechlich aus Output.
 **Abbrechen** oder Escape schliesst den Dialog ohne Loeschung.
 Es gibt keine Mehrfachauswahl oder Sammelloeschung. Eine zwischenzeitlich
 ersetzte Datei muss neu ausgewaehlt und bestaetigt werden. Nach erfolgreicher
@@ -195,16 +206,16 @@ Output-API:
 
 - `GET /api/v1/output` liefert `{"files": [...]}` mit `name`, `format`,
   `created_at` (UTC), `version` und lokaler `url`, neueste zuerst.
-- `GET /api/v1/output/{name}` unterstuetzt Download und HTTP-Range fuer
+- `GET /api/v1/output/{name}` unterstützt Download und HTTP-Range für
   Wiedergabe/Seeking; Dateinamen URL-kodieren. Die gelistete URL enthaelt
   zusaetzlich die Version, damit sie nach einem Dateiaustausch nicht
-  unbemerkt auf ein anderes Hoerbuch zeigt. Medienantworten sind `no-store`.
+  unbemerkt auf ein anderes Hörbuch zeigt. Medienantworten sind `no-store`.
 - `DELETE /api/v1/output/{name}` erfordert `If-Match: "<version>"`.
   Erfolg: HTTP 204; fehlende Version: 428; geaenderte Version: 412;
   fehlende/unerlaubte Datei: 404 (`output_not_found`).
 - Dateisystem-/Katalogfehler liefern 5xx mit Fehlercode und Meldung; die
   Ursache steht im Log. Falls nach der Dateientfernung nur das Schreiben des
-  Katalogs scheitert, wird dies ausdruecklich gemeldet; der naechste
+  Katalogs scheitert, wird dies ausdrücklich gemeldet; der naechste
   erfolgreiche Abgleich bereinigt den verwaisten Katalogeintrag.
 
 Veroeffentlichung, Versionspruefung und Loeschung sind innerhalb des einen
@@ -225,7 +236,7 @@ Verantwortlichkeiten aufgeteilt:
   verwaltet Offline-Umgebung, Verzeichnisse und Worker-Lebenszyklus.
 - [voice_jobs.py](src/hoerbuchgenerator/voice_jobs.py) und
   [synthesis_jobs.py](src/hoerbuchgenerator/synthesis_jobs.py) nehmen Auftraege
-  entgegen und steuern deren Ausfuehrung ueber denselben `JobManager`.
+  entgegen und steuern deren Ausfuehrung über denselben `JobManager`.
 - [document_extraction.py](src/hoerbuchgenerator/document_extraction.py)
   extrahiert UTF-8-Text aus TXT, PDFs und EPUBs; PDF nutzt `pdfplumber`
   ohne OCR, EPUB wird mit Python-ZIP/XML-Unterstuetzung gelesen.
@@ -238,7 +249,7 @@ Verantwortlichkeiten aufgeteilt:
   Typen und Konstanten, [audio_reference.py](src/hoerbuchgenerator/audio_reference.py)
   die Referenzfensterwahl und [audio_ffmpeg.py](src/hoerbuchgenerator/audio_ffmpeg.py)
   die Audioverarbeitung. Bisherige oeffentliche Imports aus `audio` bleiben
-  verfuegbar.
+  verfügbar.
 - [ui.py](src/hoerbuchgenerator/ui.py) baut Layout und Event-Verbindungen auf;
   [ui_callbacks.py](src/hoerbuchgenerator/ui_callbacks.py) nimmt Eingaben an und
   [ui_status.py](src/hoerbuchgenerator/ui_status.py) projiziert Status,
@@ -276,19 +287,19 @@ python -m pytest
 ```
 
 Der Stimmenablauf wurde mit lokalen Qwen-0.6B-Base- und
-faster-whisper-base-Gewichten auf einer GPU geprueft. API und Gradio nutzen
+faster-whisper-base-Gewichten auf einer GPU geprüft. API und Gradio nutzen
 denselben Jobslot; UI-Status, Abbruch und Beispielaudio werden aus dem
 gemeinsamen Auftrag aktualisiert. Modellgewichte sind nicht versioniert, und
-die Anwendung ist noch nicht fuer den Offline-Abnahmebetrieb abgenommen. Den
+die Anwendung ist noch nicht für den Offline-Abnahmebetrieb abgenommen. Den
 Umsetzungsstand und offene Pruefungen enthaelt
 [Zukunft/Fortschritt.md](Zukunft/Fortschritt.md).
 
 Die faster-whisper- und Qwen-Adapter sind optionale Extras und laden nur
-ausgewaehlte, vollstaendige Modellverzeichnisse aus lokalen Pfaden. Die
-Abhaengigkeiten koennen fuer Adapterentwicklung mit
+ausgewählte, vollstaendige Modellverzeichnisse aus lokalen Pfaden. Die
+Abhaengigkeiten koennen für Adapterentwicklung mit
 `python -m pip install -e ".[whisper,qwen]"` installiert werden.
 Qwen-Prompts werden als NPZ-Datei ohne Pickle gespeichert. Die technische
 Pruefung mit Qwen 1.7B und weiteren Whisper-Modellen sowie der Abbruch und
 Neustart des Workers waehrend eines echten GPU-Auftrags sind erfolgt. WAV- und
-MP3-Hoerbuchsynthese wurde ebenfalls mit lokalen Modellen geprueft. Tests mit
+MP3-Hoerbuchsynthese wurde ebenfalls mit lokalen Modellen geprüft. Tests mit
 menschlichen Referenzaufnahmen und Abnahme der Hoerbuchqualitaet stehen noch aus.

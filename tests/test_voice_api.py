@@ -11,12 +11,13 @@ from gradio.i18n import I18nData
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from spelling import real_spelling
 
 from hoerbuchgenerator.main import create_app
 from hoerbuchgenerator.synthesis import MAX_SYNTHESIS_FILES, MAX_TEXT_BYTES
 from hoerbuchgenerator.ui import create_ui_callbacks
 from hoerbuchgenerator.ui_status import _format_remaining_time
-from hoerbuchgenerator.ui_translations import GRADIO_I18N, TRANSLATIONS
+from hoerbuchgenerator.ui_translations import GRADIO_I18N, CATALOG
 
 
 def translated(key):
@@ -392,13 +393,16 @@ def test_gradio_separates_synthesis_views_and_shares_top_status(tmp_path):
         and str(components[component_id]["props"].get("value"))
         == str(translated("voice.consent"))
     )
-    german_notice = TRANSLATIONS["de"]["voice.consent"]
-    english_notice = TRANSLATIONS["en"]["voice.consent"]
+    german_notice = CATALOG["de"]["voice.consent"]
+    english_notice = CATALOG["en"]["voice.consent"]
     assert "illegal" in german_notice
-    assert "Persoenlichkeitsrechte" in german_notice
-    assert "moralisch hoechst verwerflich" in german_notice
-    assert "ausdruecklich zugestimmt" in german_notice
-    assert "Oeffentlich zugaengliche Aufnahmen sind keine Einwilligung" in german_notice
+    for wort in (
+        "Persoenlichkeitsrechte",
+        "moralisch hoechst verwerflich",
+        "ausdruecklich zugestimmt",
+        "Oeffentlich zugaengliche Aufnahmen sind keine Einwilligung",
+    ):
+        assert real_spelling(wort) in german_notice
     assert "illegal" in english_notice
     assert "explicitly consented" in english_notice
     name_field = next(

@@ -16,8 +16,23 @@ class FakeWhisperModel:
         self.responses = iter(responses)
         self.calls = []
 
-    def transcribe(self, audio, **kwargs):
-        self.calls.append((audio, kwargs))
+    def transcribe(
+        self,
+        audio,
+        *,
+        language=None,
+        task="transcribe",
+        word_timestamps=False,
+        vad_filter=False,
+        log_progress=False,
+    ):
+        self.calls.append((audio, {
+            "language": language,
+            "task": task,
+            "word_timestamps": word_timestamps,
+            "vad_filter": vad_filter,
+            "log_progress": log_progress,
+        }))
         return next(self.responses)
 
 
@@ -27,18 +42,24 @@ def make_segments(text, words=()):
     return iter([segment]), info
 
 
-def test_transcribe_requests_vad_word_times_and_preserves_language_metadata():
+@pytest.mark.parametrize("language", [None, "de"])
+def test_transcribe_requests_vad_word_times_and_preserves_language_metadata(language):
     model = FakeWhisperModel([make_segments(" Guten Tag ", [WordInterval(0, 0.4)])])
     adapter = FasterWhisperAdapter(model)
 
-    result = adapter.transcribe(Path("sample.wav"))
+    result = adapter.transcribe(Path("sample.wav"), language=language)
 
     assert result.text == "Guten Tag"
     assert result.language == "de"
     assert result.language_probability == 0.98
     assert result.words == (WordInterval(0, 0.4),)
-    assert model.calls[0][1]["word_timestamps"] is True
-    assert model.calls[0][1]["vad_filter"] is True
+    assert model.calls == [("sample.wav", {
+        "language": language,
+        "task": "transcribe",
+        "word_timestamps": True,
+        "vad_filter": True,
+        "log_progress": False,
+    })]
 
 
 def test_transcribe_skips_zero_duration_word_timestamps():

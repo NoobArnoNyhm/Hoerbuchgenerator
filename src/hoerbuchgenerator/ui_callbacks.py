@@ -14,11 +14,8 @@ from hoerbuchgenerator.document_extraction import (
 )
 from hoerbuchgenerator.synthesis import MAX_SYNTHESIS_FILES, MAX_TEXT_BYTES
 from hoerbuchgenerator.ui_status import create_status_callbacks
-from hoerbuchgenerator.ui_translations import (
-    TRANSLATIONS,
-    ui_text,
-    ui_text_with_value,
-)
+from hoerbuchgenerator.ui_translation_keys import UI_TRANSLATION_KEYS
+from hoerbuchgenerator.ui_translations import word, word_with_value
 
 
 logger = logging.getLogger(__name__)
@@ -27,7 +24,7 @@ logger = logging.getLogger(__name__)
 def _localized_http_error(error: HTTPException, context_key: str):
     detail = error.detail
     if not isinstance(detail, dict):
-        return ui_text_with_value(
+        return word_with_value(
             context_key,
             html.escape(str(detail or "")),
         )
@@ -35,11 +32,11 @@ def _localized_http_error(error: HTTPException, context_key: str):
     key = f"error.{code}" if isinstance(code, str) else ""
     message = detail.get("message")
     if code == "invalid_voice_name" and isinstance(message, str):
-        return ui_text_with_value(key, html.escape(message))
-    if key in TRANSLATIONS["en"]:
-        return ui_text(key)
+        return word_with_value(key, html.escape(message))
+    if key in UI_TRANSLATION_KEYS:
+        return word(key)
     diagnostic = message if isinstance(message, str) else str(code or "")
-    return ui_text_with_value(context_key, html.escape(diagnostic))
+    return word_with_value(context_key, html.escape(diagnostic))
 
 
 def create_ui_callbacks(
@@ -52,10 +49,10 @@ def create_ui_callbacks(
 ) -> tuple[Callable[..., Any], ...]:
     async def submit_voice_ui(audio_path: str | None, name: str):
         if not audio_path:
-            message = ui_text("voice.upload_missing")
+            message = word("voice.upload_missing")
             return "", message, gr.skip(), gr.skip(), gr.skip()
         if not isinstance(name, str) or not name.strip():
-            message = ui_text("voice.name_missing")
+            message = word("voice.name_missing")
             return "", message, gr.skip(), gr.skip(), gr.skip()
 
         try:
@@ -73,14 +70,14 @@ def create_ui_callbacks(
             return "", message, gr.skip(), gr.skip(), gr.skip()
         except OSError:
             logger.exception("Gradio-Stimmenupload konnte nicht gelesen werden")
-            message = ui_text("voice.file_unreadable")
+            message = word("voice.file_unreadable")
             return "", message, gr.skip(), gr.skip(), gr.skip()
         return (
             accepted["id"],
-            ui_text("voice.accepted"),
-            gr.update(value=ui_text("button.voice.create"), interactive=False),
-            gr.update(value=ui_text("button.synthesis"), interactive=False),
-            gr.update(value=ui_text("button.transcribe"), interactive=False),
+            word("voice.accepted"),
+            gr.update(value=word("button.voice.create"), interactive=False),
+            gr.update(value=word("button.synthesis"), interactive=False),
+            gr.update(value=word("button.transcribe"), interactive=False),
         )
 
     async def submit_synthesis_ui(
@@ -94,12 +91,12 @@ def create_ui_callbacks(
         items: list[SynthesisInput] = []
         if text and text.strip():
             if not output_name or not output_name.strip():
-                message = ui_text("synthesis.name_missing")
+                message = word("synthesis.name_missing")
                 return "", message, gr.skip(), gr.skip(), gr.skip()
 
             encoded = text.encode("utf-8")
             if len(encoded) > MAX_TEXT_BYTES:
-                message = ui_text("synthesis.text_too_large")
+                message = word("synthesis.text_too_large")
                 return "", message, gr.skip(), gr.skip(), gr.skip()
             offset = 0
 
@@ -119,7 +116,7 @@ def create_ui_callbacks(
         elif uploaded_files:
             if len(uploaded_files) > MAX_SYNTHESIS_FILES:
                 message = (
-                    ui_text("synthesis.too_many_files")
+                    word("synthesis.too_many_files")
                     + str(MAX_SYNTHESIS_FILES)
                 )
                 return "", message, gr.skip(), gr.skip(), gr.skip()
@@ -127,7 +124,7 @@ def create_ui_callbacks(
             file_paths = [Path(file_path) for file_path in uploaded_files]
             for path in file_paths:
                 if path.suffix.lower() not in SUPPORTED_SYNTHESIS_INPUTS:
-                    message = ui_text("synthesis.unsupported_files")
+                    message = word("synthesis.unsupported_files")
                     return "", message, gr.skip(), gr.skip(), gr.skip()
                 try:
                     total_upload_bytes += path.stat().st_size
@@ -136,10 +133,10 @@ def create_ui_callbacks(
                         "Gradio-Eingabedatei %s konnte nicht geprueft werden",
                         path.name,
                     )
-                    message = ui_text("synthesis.file_check_failed")
+                    message = word("synthesis.file_check_failed")
                     return "", message, gr.skip(), gr.skip(), gr.skip()
             if total_upload_bytes > MAX_TEXT_BYTES:
-                message = ui_text("synthesis.upload_too_large")
+                message = word("synthesis.upload_too_large")
                 return "", message, gr.skip(), gr.skip(), gr.skip()
 
             for path in file_paths:
@@ -150,7 +147,7 @@ def create_ui_callbacks(
                         "Gradio-Eingabedatei %s konnte nicht gelesen werden",
                         path.name,
                     )
-                    message = ui_text("synthesis.file_unreadable")
+                    message = word("synthesis.file_unreadable")
                     return "", message, gr.skip(), gr.skip(), gr.skip()
                 offset = [0]
 
@@ -171,10 +168,10 @@ def create_ui_callbacks(
                     )
                 )
         else:
-            message = ui_text("synthesis.no_input")
+            message = word("synthesis.no_input")
             return "", message, gr.skip(), gr.skip(), gr.skip()
         if not voice:
-            message = ui_text("synthesis.voice_missing")
+            message = word("synthesis.voice_missing")
             return "", message, gr.skip(), gr.skip(), gr.skip()
 
         try:
@@ -194,17 +191,17 @@ def create_ui_callbacks(
             return "", message, gr.skip(), gr.skip(), gr.skip()
         return (
             accepted["id"],
-            ui_text("synthesis.accepted"),
-            gr.update(value=ui_text("button.synthesis"), interactive=False),
-            gr.update(value=ui_text("button.voice.create"), interactive=False),
-            gr.update(value=ui_text("button.transcribe"), interactive=False),
+            word("synthesis.accepted"),
+            gr.update(value=word("button.synthesis"), interactive=False),
+            gr.update(value=word("button.voice.create"), interactive=False),
+            gr.update(value=word("button.transcribe"), interactive=False),
         )
 
     async def submit_transcription_ui(audio_path: str | None):
         if not audio_path:
             return (
                 "",
-                ui_text("transcription.upload_missing"),
+                word("transcription.upload_missing"),
                 gr.skip(),
                 gr.skip(),
                 gr.skip(),
@@ -213,7 +210,7 @@ def create_ui_callbacks(
         if accept_transcription is None:
             return (
                 "",
-                ui_text("transcription.unavailable"),
+                word("transcription.unavailable"),
                 gr.skip(),
                 gr.skip(),
                 gr.skip(),
@@ -242,7 +239,7 @@ def create_ui_callbacks(
             logger.exception("Gradio-Audioupload konnte nicht gelesen werden")
             return (
                 "",
-                ui_text("transcription.file_unreadable"),
+                word("transcription.file_unreadable"),
                 gr.skip(),
                 gr.skip(),
                 gr.skip(),
@@ -250,11 +247,11 @@ def create_ui_callbacks(
             )
         return (
             accepted["id"],
-            ui_text("transcription.accepted"),
+            word("transcription.accepted"),
             "",
-            gr.update(value=ui_text("button.transcribe"), interactive=False),
-            gr.update(value=ui_text("button.voice.create"), interactive=False),
-            gr.update(value=ui_text("button.synthesis"), interactive=False),
+            gr.update(value=word("button.transcribe"), interactive=False),
+            gr.update(value=word("button.voice.create"), interactive=False),
+            gr.update(value=word("button.synthesis"), interactive=False),
         )
 
     (

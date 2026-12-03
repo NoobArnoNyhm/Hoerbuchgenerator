@@ -1,243 +1,212 @@
-"""Sprache der Oberfläche: eigenes Einstellen und das Einstellen bei Gradio.
+"""Die Sprache der Oberflaeche und ihre Umschaltung im Browser.
 
-Es gibt zwei Stellen. Eine ist das eigene Einstellen in dieser Datei; die andere ist die
-Spracheinstellung, die Gradio selbst mitbringt. Die eigene wird gezeigt, die von Gradio wird
-verdeckt, aber weiter benutzt: das eigene Einstellen wirkt über sie.
-
-Der Ablauf liegt im Browser, weil die Sprache dort entschieden wird. Ein Neuladen der Seite
-soll die gewählte Sprache behalten.
-
-In den Texten dieser Datei stehen keine Kommentare, weil der Text unverändert in die Seite
-gelegt wird.
+Die Worte stehen in den Sprachdateien. Diese Datei legt fest, welche Sprache die Oberflaeche
+zeigt, und schaltet sie um. Sie nennt keine Sprache; die Sprachen kommen als Daten herein.
 """
 
+import html
 import json
 
-from hoerbuchgenerator.ui_translations import UI_LANGUAGE_STORAGE_KEY
+from fastapi import FastAPI
+
+from hoerbuchgenerator.ui_translations import (
+    CATALOG,
+    UI_FALLBACK_LOCALE,
+    UI_LOCALE_LABELS,
+    UI_LOCALES,
+    word,
+)
+
+# Name im Speicher des Browsers; deshalb bleibt die Sprache nach einem Neuladen erhalten.
+UI_LANGUAGE_STORAGE_KEY = "hoerbuchgenerator.ui-language"
 
 
-# Beide Sprachtexte stehen im Aufbau; die gerade nicht gebrauchte ist verborgen. Der Stand
-# wird über role=status und aria-live gemeldet, damit eine Meldung gelesen werden kann.
-LANGUAGE_CONTROL_HTML = """
-<div id="ui-language-control">
-  <label for="ui-language-select">
-    <span data-ui-locale="de">Sprache der Oberflaeche</span>
-    <span data-ui-locale="en" hidden>Interface language</span>
-  </label>
-  <select id="ui-language-select" aria-label="Sprache der Oberflaeche">
-    <option value="de">Deutsch</option>
-    <option value="en">English</option>
-  </select>
-  <span id="ui-language-error" role="status" aria-live="polite" hidden>
-    <span data-ui-locale="de">Die Sprache konnte nicht gewechselt werden. Bitte erneut versuchen.</span>
-    <span data-ui-locale="en" hidden>Could not change the language. Please try again.</span>
-  </span>
+def language_control_data():
+    """Die Daten der Sprachwahl: Sprachen, Fallback, Namen und Worte in jeder Sprache.
+
+    Dieselben Worte, die im Katalog stehen, stehen hier in einer Form, die der Leser versteht:
+    der Browser, der Gradio-Leser und der Pruefer lesen dieselben Daten.
+    """
+    return {
+        "languages": sorted(UI_LOCALES),
+        "fallback": UI_FALLBACK_LOCALE,
+        "labels": UI_LOCALE_LABELS,
+        "catalog": CATALOG,
+    }
+
+
+def _data(value) -> str:
+    """Daten als Merkmalwert. quote=True, weil das Merkmal in Anfuehrungszeichen steht."""
+    return html.escape(json.dumps(value, ensure_ascii=False), quote=True)
+
+
+def language_control_html() -> str:
+    """Die Sprachwahl, aufgebaut aus dem Sprachbestand."""
+    options = "".join(
+        f'      <option value="{locale}">{UI_LOCALE_LABELS[locale]}</option>\n' for locale in UI_LOCALES
+    )
+    data = language_control_data()
+    return f"""
+<div class="language-control"
+     data-languages='{_data(data["languages"])}'
+     data-fallback='{_data(data["fallback"])}'
+     data-labels='{_data(data["labels"])}'
+     data-catalog='{_data(data["catalog"])}'>
+  <span class="language-control-label" data-i18n-key="language.control.label">{word("language.control.label", UI_FALLBACK_LOCALE)}</span>
+  <select class="language-select" data-i18n-title="language.control.label" title="{word("language.control.label", UI_FALLBACK_LOCALE)}">
+{options}  </select>
+  <span class="language-error" role="status" data-i18n-title="language.control.error" title="{word("language.control.error", UI_FALLBACK_LOCALE)}">{word("language.control.error", UI_FALLBACK_LOCALE)}</span>
 </div>
 """
 
-# Die verborgene Gradio-Einstellung wird nicht mit display:none entfernt, sondern neben die
-# Seite gestellt. Sie bleibt dadurch ein Teil der Seite, und Gradio kann sie weiter lesen und
-# ändern; nur der Weg über die Tastatur ist abgeschlossen.
+
+# Die Sprachwahl steht in den Einstellungen. Der Pruefer findet sie an ihrem Schluessel, nicht
+# an einem uebersetzten Titel; deshalb braucht die Datei keine Titelliste.
+LANGUAGE_CONTROL_HTML = language_control_html()
+
+
 LANGUAGE_CONTROL_CSS = """
-#ui-language-control {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 0.75rem;
-    padding: 0.75rem 0;
-}
-#ui-language-control select {
-    color: var(--body-text-color, #222);
-    background: var(--input-background-fill, #fff);
-    border: 1px solid var(--border-color-primary, #aaa);
-    border-radius: 0.4rem;
-    padding: 0.4rem 0.6rem;
-    font: inherit;
-}
-#ui-language-control #ui-language-error {
-    color: var(--error-text-color, #b91c1c);
-}
-.ui-native-language-setting-hidden {
-    position: fixed !important;
-    left: -10000px !important;
-    top: 0 !important;
-    width: 1px !important;
-    height: 1px !important;
-    overflow: hidden !important;
-    opacity: 0 !important;
-}
+.language-control { display: flex; flex-direction: column; align-items: baseline; gap: 6px; }
+.language-control-label { color: var(--body-text-color, #222); }
+.language-error { color: var(--color-status-error, #b00020); }
+.language-control select { min-width: 180px; }
 """
 
-# Der Aufbau wird als Text gebaut und in die Seite gelegt. Der Sprachname wird als Wert
-# eingesetzt, damit ein Sonderzeichen im Speicherwert den Text nicht beschädigt. Der Ablauf
-# arbeitet in drei Teilen: der gespeicherte Wert wird gelesen, Gradios eigene Einstellung wird
-# verdeckt, und das Auswahlfeld wird an den Wechsel gebunden.
-LANGUAGE_BOOTSTRAP_SCRIPT = f"""<script>
-(() => {{
-    const storageKey = {json.dumps(UI_LANGUAGE_STORAGE_KEY)};
-    const supported = new Set(["de", "en"]);
-    const localeLabels = {{de: "Deutsch", en: "English"}};
-    const pageTitles = {{de: "Hoerbuchgenerator", en: "Audiobook Generator"}};
-    let locale = "de";
 
+LANGUAGE_BOOTSTRAP_SCRIPT = f"""
+(function () {{
+  const STORAGE_KEY = {json.dumps(UI_LANGUAGE_STORAGE_KEY, ensure_ascii=False)};
+  let control = null;
+  let data = null;
+
+  function readData() {{
+    control = control || document.querySelector('.language-control');
+    if (!control) return null;
+    data = {{
+      languages: new Set(JSON.parse(control.dataset.languages)),
+      fallback: JSON.parse(control.dataset.fallback),
+      labels: JSON.parse(control.dataset.labels),
+      catalog: JSON.parse(control.dataset.catalog)
+    }};
+    return data;
+  }}
+
+  function resolveLocale(value) {{
+    const known = readData();
+    if (!known) return value;
+    if (known.languages.has(value)) return value;
+    const parts = String(value || '').split('-');
+    const base = parts[0];
+    const full = parts.length > 1 ? base + '-' + parts[parts.length - 1].toUpperCase() : '';
+    if (full && known.languages.has(full)) return full;
+    if (known.languages.has(base)) return base;
+    return known.fallback;
+  }}
+
+  function word(key, words) {{
+    const known = readData();
+    const wordsInLanguage = words || (known ? known.catalog[resolveLocale(document.documentElement.lang)] : null);
+    const value = wordsInLanguage ? wordsInLanguage[key] : undefined;
+    return value === undefined ? key : value;
+  }}
+
+  window.__hoerbuchgeneratorUi = {{ word: word, resolveLocale: resolveLocale, storageKey: STORAGE_KEY }};
+
+  function readSaved() {{
     try {{
-        const saved = window.localStorage.getItem(storageKey);
-        locale = supported.has(saved) ? saved : "de";
-        if (saved !== locale) window.localStorage.setItem(storageKey, locale);
+      return JSON.parse(window.localStorage.getItem(STORAGE_KEY));
     }} catch (error) {{
-        console.error("Could not read the saved interface language.", error);
+      return null;
     }}
+  }}
 
+  function applyText() {{
+    document.body.querySelectorAll('[data-i18n-key]').forEach((node) => {{
+      const key = node.getAttribute('data-i18n-key');
+      const text = word(key);
+      if (node.tagName === 'INPUT') {{
+        node.placeholder = text;
+      }} else {{
+        node.textContent = text;
+      }}
+    }});
+    document.body.querySelectorAll('[data-i18n-title]').forEach((node) => {{
+      node.title = word(node.getAttribute('data-i18n-title'));
+    }});
+  }}
+
+  function hideNativeLanguageSetting() {{
+    const row = document.querySelector('[data-i18n-key="language.control.label"]');
+    if (row) row.closest('.block')?.remove();
+  }}
+
+  function applyLanguage(value) {{
+    const language = resolveLocale(value);
+    document.documentElement.lang = language;
     try {{
-        Object.defineProperty(navigator, "language", {{
-            configurable: true,
-            get: () => locale
-        }});
-        Object.defineProperty(navigator, "languages", {{
-            configurable: true,
-            get: () => [locale]
-        }});
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(language));
     }} catch (error) {{
-        console.error("Could not set the Gradio interface language.", error);
-    }}
-    document.documentElement.lang = locale;
-
-    function updateControlLanguage() {{
-        const current = document.documentElement.lang === "en" ? "en" : "de";
-        if (document.title !== pageTitles[current]) {{
-            document.title = pageTitles[current];
-        }}
-        const control = document.getElementById("ui-language-control");
-        if (!control) return;
-        const select = control.querySelector("#ui-language-select");
-        if (select) {{
-            if (select.value !== current) select.value = current;
-            select.setAttribute(
-                "aria-label",
-                current === "en" ? "Interface language" : "Sprache der Oberflaeche"
-            );
-        }}
-        for (const element of control.querySelectorAll("[data-ui-locale]")) {{
-            element.hidden = element.dataset.uiLocale !== current;
-        }}
+      // Ohne Speicher bleibt die Sprache nur fuer diese Seite.
     }}
 
-    function getNativeLanguageInput() {{
-        const section = Array.from(document.querySelectorAll(".banner-wrap")).find(
-            element => ["Language", "Sprache"].includes(
-                element.querySelector("h2")?.textContent.trim()
-            )
-        );
-        return section?.querySelector('[role="listbox"]') ?? null;
+    const select = control.querySelector('select');
+    if (select) select.value = language;
+    applyText();
+
+    // Der feste Teil ist uebersetzt, der bewegliche Teil ist der gemerkte Wert.
+    const error = control.querySelector('.language-error');
+    const saved = readSaved();
+    error.textContent = saved && saved !== language ? word('language.control.error') + saved : word('language.control.error');
+    document.title = word('app.title');
+    document.dispatchEvent(new CustomEvent('hoerbuchgenerator:language', {{
+      detail: {{
+        language: language,
+        requested: new URLSearchParams(window.location.search).get('gradioLanguage') || saved || language
+      }}
+    }}));
+  }}
+
+  function start() {{
+    if (!readData()) {{
+      setTimeout(start, 50);
+      return;
     }}
-
-    function hideNativeLanguageSetting() {{
-        const input = getNativeLanguageInput();
-        const section = input?.closest(".banner-wrap");
-        if (!input || !section) return;
-        section.classList.add("ui-native-language-setting-hidden");
-        section.setAttribute("aria-hidden", "true");
-        input.tabIndex = -1;
-    }}
-
-    function waitFor(getValue, timeout = 2000) {{
-        return new Promise(resolve => {{
-            const started = Date.now();
-            function check() {{
-                const value = getValue();
-                if (value) return resolve(value);
-                if (Date.now() - started >= timeout) return resolve(null);
-                requestAnimationFrame(check);
-            }}
-            check();
-        }});
-    }}
-
-    async function applyLanguage(nextLocale, select) {{
-        const previousLocale = document.documentElement.lang === "en" ? "en" : "de";
-        const errorMessage = document.getElementById("ui-language-error");
-        if (!supported.has(nextLocale) || nextLocale === previousLocale) return;
-
-        let input = getNativeLanguageInput();
-        let openedSettings = false;
-        if (!input) {{
-            const settingsButton = document.querySelector("button.settings");
-            if (!settingsButton) {{
-                if (errorMessage) errorMessage.hidden = false;
-                select.value = previousLocale;
-                return;
-            }}
-            settingsButton.click();
-            openedSettings = true;
-            input = await waitFor(getNativeLanguageInput);
-        }}
-
-        if (!input) {{
-            if (errorMessage) errorMessage.hidden = false;
-            select.value = previousLocale;
-            return;
-        }}
-
-        hideNativeLanguageSetting();
-        input.focus();
-        input.click();
-        const option = await waitFor(() => Array.from(
-            document.querySelectorAll('[data-testid="dropdown-option"]')
-        ).find(element => element.getAttribute("aria-label") === localeLabels[nextLocale]));
-        if (!option) {{
-            if (errorMessage) errorMessage.hidden = false;
-            select.value = previousLocale;
-            if (openedSettings) document.querySelector("button.settings")?.click();
-            return;
-        }}
-        option.click();
-        const applied = await waitFor(
-            () => document.documentElement.lang === nextLocale,
-            1000
-        );
-
-        if (!applied) {{
-            if (errorMessage) errorMessage.hidden = false;
-            select.value = previousLocale;
-            if (openedSettings) document.querySelector("button.settings")?.click();
-            return;
-        }}
-
-        locale = nextLocale;
-        if (errorMessage) errorMessage.hidden = true;
-        try {{
-            window.localStorage.setItem(storageKey, nextLocale);
-        }} catch (error) {{
-            console.error("Could not save the interface language.", error);
-            if (errorMessage) errorMessage.hidden = false;
-        }}
-        if (openedSettings) document.querySelector("button.settings")?.click();
-        updateControlLanguage();
-    }}
-
-    const treeObserver = new MutationObserver(() => {{
-        hideNativeLanguageSetting();
-        updateControlLanguage();
-        const select = document.getElementById("ui-language-select");
-        if (select && !select.dataset.languageBound) {{
-            select.dataset.languageBound = "true";
-            select.addEventListener("change", () => {{
-                const errorMessage = document.getElementById("ui-language-error");
-                if (errorMessage) errorMessage.hidden = true;
-                void applyLanguage(select.value, select);
-            }});
-        }}
+    const params = new URLSearchParams(window.location.search);
+    applyLanguage(params.get('gradioLanguage') || readSaved() || data.fallback);
+    const select = control.querySelector('select');
+    if (select) select.addEventListener('change', () => applyLanguage(select.value));
+    const observer = new MutationObserver(applyText);
+    observer.observe(document.body, {{
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-i18n-key', 'data-i18n-title']
     }});
-    treeObserver.observe(document.documentElement, {{
-        childList: true,
-        subtree: true
-    }});
+  }}
 
-    const localeObserver = new MutationObserver(updateControlLanguage);
-    localeObserver.observe(document.documentElement, {{
-        attributes: true,
-        attributeFilter: ["lang"]
-    }});
-    document.addEventListener("DOMContentLoaded", updateControlLanguage);
+  start();
 }})();
-</script>"""
+"""
+
+
+def register_language_control(app: FastAPI) -> None:
+    """Sprachwahl und Fehlerfarbe in die Seite bringen."""
+
+    @app.get("/sprache")
+    def language_page() -> str:
+        """Die Seite der Sprache, in der gewaehlten Sprache."""
+        return f"""<!doctype html>
+<html lang="{UI_FALLBACK_LOCALE}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{html.escape(word("app.title", UI_FALLBACK_LOCALE))} · {html.escape(word("language.page", UI_FALLBACK_LOCALE))}</title>
+    <style>{LANGUAGE_CONTROL_CSS}</style>
+  </head>
+  <body>
+    {LANGUAGE_CONTROL_HTML}
+    <script>
+{LANGUAGE_BOOTSTRAP_SCRIPT}
+    </script>
+  </body>
+</html>"""

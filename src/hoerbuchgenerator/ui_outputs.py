@@ -12,7 +12,8 @@ sonst wäre ein Moment mit leeren, unübersetzten Feldern sichtbar.
 import html
 import json
 
-from hoerbuchgenerator.ui_translations import TRANSLATIONS
+from hoerbuchgenerator.ui_translation_keys import UI_TRANSLATION_KEYS
+from hoerbuchgenerator.ui_translations import CATALOG, UI_LOCALES
 
 
 # Nur die keys, die die Bestandsseite braucht; die Auswahl hält das eingebettete JSON klein.
@@ -44,15 +45,19 @@ _OUTPUT_TRANSLATION_KEYS = (
     "error.output_io_failed",
 )
 
+# Die Auswahl ist ein Teil des gemeinsamen Schluesselbestands; sie darf sich nicht davon
+# entfernen.
+assert all(key in UI_TRANSLATION_KEYS for key in _OUTPUT_TRANSLATION_KEYS)
+
 _OUTPUT_TRANSLATIONS = {
     locale: {
-        key: TRANSLATIONS[locale][key]
+        key: CATALOG[locale][key]
         for key in _OUTPUT_TRANSLATION_KEYS
     }
-    for locale in ("de", "en")
+    for locale in UI_LOCALES
 }
 _OUTPUT_TRANSLATIONS_JSON = html.escape(
-    json.dumps(_OUTPUT_TRANSLATIONS, ensure_ascii=True),
+    json.dumps(_OUTPUT_TRANSLATIONS, ensure_ascii=False),
     # quote=True ist nötig, weil das JSON in ein HTML-Merkmal geschrieben wird.
     quote=True,
 )
@@ -135,8 +140,7 @@ OUTPUT_LIBRARY_REFRESH_JS = """async () => {
             # Der Fehlertext kommt aus dem eingebetteten JSON, damit die Fehlermeldung in der
             # gewählten Sprache erscheint.
             const translations = JSON.parse(root.dataset.translations);
-            const locale = document.documentElement.lang === "en" ? "en" : "de";
-            status.textContent = translations[locale]["output.view_error"] + error.message;
+            status.textContent = window.__hoerbuchgeneratorUi.word("output.view_error", translations) + error.message;
             status.setAttribute("role", "alert");
             root.style.visibility = "visible";
         }

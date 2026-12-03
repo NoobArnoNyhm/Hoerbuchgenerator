@@ -1,9 +1,10 @@
 # User Manual
 
-This manual is for people who use the Audiobook Generator. It covers only operation: what to
+This manual is in `English` and is for people who use the Audiobook Generator. It covers only operation: what to
 enter, what the application does, which messages appear, and what to do when something fails.
 
-The German version is in `BEDIENUNGSANLEITUNG.md`.
+Other manuals: [BEDIENUNGSANLEITUNG.md](BEDIENUNGSANLEITUNG.md) (Deutsch), [MODE_EMPLOI.md](MODE_EMPLOI.md) (Français),
+[INSTRUKCJA_OBSLUGI.md](INSTRUKCJA_OBSLUGI.md) (Polski).
 
 ## 1. What the application does
 
@@ -158,10 +159,10 @@ cancelled job are removed. A voice profile that was already complete is kept.
 
 ## 9. Interface language
 
-At the bottom there is **Select language** with Deutsch and English. The choice is stored in the
-browser and stays after a reload. The interface language does **not** change the synthesis
-language and does **not** change the transcription language. If the change does not work, a
-message appears under the selector: "Language settings could not be changed. Please try again."
+At the bottom there is **Interface language** with `Deutsch`, `English`, `Français`, `Polski`. The
+choice is stored in the browser and stays after a reload. The interface language does **not** change
+the synthesis language and does **not** change the transcription language. If the change does not
+work, `Could not change the language. Please try again.` appears under the selector.
 
 ## 10. Limits
 
@@ -179,19 +180,19 @@ message appears under the selector: "Language settings could not be changed. Ple
 
 | Message | Cause | What to do |
 |---|---|---|
-| Another job is already running | only one job at a time | end the running job or wait |
-| Speech service is not ready | models are missing or not loaded | check the initialization, restart |
-| Audio file exceeds the upload limit | more than 100 MB | use a smaller file |
-| Audio file is empty | empty file | check the file |
-| Only WAV and MP3 audio files are allowed | wrong format | choose WAV or MP3 |
-| The selected voice was not found | profile is missing or the name changed | select the voice again |
-| No text could be extracted from the document | scanned PDF, empty file, unreadable EPUB | check the text layer, use another file |
-| Multiple files have the same output name | duplicate names | change the names |
-| An output file with this name already exists | name is taken | choose another name or delete the file |
-| The audiobook catalog is invalid or unreadable | catalog file is damaged | save the catalog file and rebuild it |
-| The audiobook changed. Please select it again. | the file was replaced outside the application | refresh, select the file again |
-| Whisper transcription is unavailable | Whisper is not loaded | check the models |
-| Language settings could not be changed. Please try again. | the browser change failed | try again |
+| **Another job is already running.** | only one job at a time | end the running job or wait |
+| **The voice service is not ready yet.** | models are missing or not loaded | check the initialization, restart |
+| **The audio file exceeds the upload limit.** | more than 100 MB | use a smaller file |
+| **The audio file is empty.** | empty file | check the file |
+| **Only WAV and MP3 files are allowed.** | wrong format | choose WAV or MP3 |
+| **The selected voice was not found.** | profile is missing or the name changed | select the voice again |
+| **No text could be extracted from the document.** | scanned PDF, empty file, unreadable EPUB | check the text layer, use another file |
+| **Multiple files have the same output name.** | duplicate names | change the names |
+| **An output file with this name already exists.** | name is taken | choose another name or delete the file |
+| **The audiobook catalog is invalid or unreadable.** | catalog file is damaged | save the catalog file and rebuild it |
+| **The audiobook has changed. Please select it again.** | the file was replaced outside the application | refresh, select the file again |
+| **Whisper transcription is unavailable.** | Whisper is not loaded | check the models |
+| **Could not change the language. Please try again.** | the browser change failed | try again |
 
 ## 12. Folders and backup
 

@@ -43,9 +43,6 @@ docker compose -f Testumgbung/compose.test.yaml run --rm --entrypoint bash test
 
 ## Verifizierter Lauf
 
-Am 2026-12-03 wurde das Image erneut gebaut und die komplette Testsuite im
-Container ausgefuehrt: **221 bestanden**, mit 193 Deprecation-Warnungen.
-
 Am 2026-11-07 wurde das Image gebaut und die komplette Testsuite im Container
 ausgefuehrt: **53 bestanden**. Der FFmpeg-/FFprobe-Integrationstest lief dabei
 mit. Es gab eine nicht blockierende Starlette-Deprecation-Warnung.
@@ -67,6 +64,11 @@ integrierten UI-/API- oder Worker-Ablauf.
 
 faster-whisper 1.2.1 funktioniert nicht mit PyAV 19; die optionale
 Whisper-Abhaengigkeit pinnt PyAV daher auf `<19`.
+
+Der Whisper-Adapter verwendet keinen `vad_offset`-Parameter, da
+`WhisperModel.transcribe()` diesen in faster-whisper 1.2.1 nicht unterstuetzt.
+Ein Testmodell mit expliziter Parametersignatur prueft die Aufrufkompatibilitaet
+bei automatischer und vorgegebener Sprache; VAD und Wortzeitstempel bleiben aktiv.
 
 Der Stimmen-Upload-Vorbereitungspfad wurde mit echten Whisper-Base-Gewichten
 und lokal erzeugter Sprache geprueft: Eine kurze Referenz von 11,72 Sekunden

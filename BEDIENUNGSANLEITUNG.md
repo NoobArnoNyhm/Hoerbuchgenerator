@@ -1,8 +1,11 @@
 # Bedienungsanleitung
 
-Diese Anleitung richtet sich an Personen, die den Hoerbuchgenerator benutzen. Sie beschreibt
+Diese Anleitung ist in `Deutsch` und richtet sich an Personen, die den Hoerbuchgenerator benutzen. Sie beschreibt
 nur die Bedienung: was einzugeben ist, was die Anwendung tut, welche Meldungen erscheinen und
 was zu tun ist, wenn etwas nicht klappt.
+
+Andere Anleitungen: [USERMANUAL.md](USERMANUAL.md) (English), [MODE_EMPLOI.md](MODE_EMPLOI.md) (Français),
+[INSTRUKCJA_OBSLUGI.md](INSTRUKCJA_OBSLUGI.md) (Polski).
 
 ## 1. Was die Anwendung tut
 
@@ -108,7 +111,7 @@ Der Auftragsstand zeigt Fortschritt und Restzeit. Ist die Restzeit noch nicht be
 
 ## 6. Hörbuchbestand
 
-Unter **Erstellte Hoerbuecher** stehen alle WAV- und MP3-Dateien im Ausgabeordner, auch Dateien,
+Unter **Erstellte Hörbücher** stehen alle WAV- und MP3-Dateien im Ausgabeordner, auch Dateien,
 die von Hand hinzugefügt wurden. Großschreibung, Leerzeichen und Umlaute sind erlaubt.
 Unterordner, versteckte Zwischendateien und Verknüpfungen werden nicht gezeigt.
 
@@ -120,10 +123,10 @@ Jede Zeile hat:
 
 - einen Spieler, der die Datei erst bei Bedarf lädt,
 - **Herunterladen**,
-- **Loeschen**.
+- **Löschen**.
 
 **Löschen ist unwiderruflich.** Der Pflichtdialog nennt genau eine Datei. Erst
-**Endgueltig loeschen** entfernt sie. **Abbrechen** oder Escape schließt den Dialog ohne Löschung.
+**Endgültig löschen** entfernt sie. **Abbrechen** oder Escape schließt den Dialog ohne Löschung.
 Es gibt keine Mehrfachauswahl und keine Sammellöschung. Eine Datei, die zwischenzeitlich ersetzt
 wurde, muss neu ausgewählt und bestätigt werden. Ein Download kann nicht rückgängig gemacht werden.
 
@@ -147,7 +150,7 @@ Mögliche Zustände:
 | **Bereit** · Modelle | beide Modelle sind geladen |
 | **Modelle werden geladen** | Modelle werden vorbereitet |
 | Stimme wird vorbereitet ... / Transkription wird vorbereitet ... | Auftrag ist angenommen |
-| Stimmerstellung laeuft · Schritte | Auftrag arbeitet |
+| Stimmerstellung läuft · Schritte | Auftrag arbeitet |
 | Sprachsynthese · Chunks / Restzeit | Abschnitt wird gesprochen |
 | Abbruch angefordert; Worker wird beendet und neu geladen | Abbruch wirkt, Modelle werden neu geladen |
 | Stimme erstellt / Sprachsynthese abgeschlossen / Transkribiert | Auftrag ist fertig |
@@ -161,10 +164,11 @@ fertiges Stimmprofil bleibt erhalten.
 
 ## 9. Sprache der Oberfläche
 
-Unten steht **Sprache der Oberflaeche** mit Deutsch und English. Die Auswahl wird im Browser
+Unten steht **Sprache der Oberfläche** mit `Deutsch`, `English`, `Français`, `Polski`. Die Auswahl wird im Browser
 gespeichert und bleibt nach einem Neuladen erhalten. Die Sprache der Oberfläche ändert **nicht**
 die Sprache der Sprachsynthese und **nicht** die Sprache der Transkription. Wenn das Einstellen
-nicht gelingt, erscheint eine Meldung unter dem Auswahlfeld.
+nicht gelingt, erscheint `Die Sprache konnte nicht gewechselt werden. Bitte erneut versuchen.` unter
+dem Auswahlfeld.
 
 ## 10. Grenzen
 
@@ -182,19 +186,19 @@ nicht gelingt, erscheint eine Meldung unter dem Auswahlfeld.
 
 | Meldung | Ursache | Was zu tun ist |
 |---|---|---|
-| Ein anderer Auftrag laeuft bereits | nur ein Auftrag gleichzeitig | laufenden Auftrag beenden oder warten |
-| Der Sprachdienst ist noch nicht bereit | Modelle fehlen oder sind nicht geladen | Initialisierung prüfen, neu starten |
-| Die Audiodatei ueberschreitet das Uploadlimit | über 100 MB | kleinere Datei nehmen |
-| Die Audiodatei ist leer | leere Datei | Datei prüfen |
-| Erlaubt sind nur WAV- und MP3-Dateien | falsches Format | WAV oder MP3 wählen |
-| Die ausgewaehlte Stimme wurde nicht gefunden | Profil fehlt oder Name geändert | Stimme neu auswählen |
-| Aus dem Dokument konnte kein Text extrahiert werden | gescanntes PDF, leere Datei, unlesbares EPUB | Textlayer prüfen, andere Datei nehmen |
-| Mehrere Dateien haben denselben Ausgabenamen | gleiche Namen | Namen ändern |
-| Eine Ausgabedatei mit diesem Namen ist bereits vorhanden | Name vergeben | anderen Namen wählen oder Datei löschen |
-| Der Hoerbuchkatalog ist ungueltig oder unlesbar | Katalogdatei beschädigt | Katalogdatei sichern und herstellen |
-| Das Hoerbuch wurde geaendert. Bitte erneut auswaehlen | Datei wurde außerhalb ersetzt | Stand neu laden, Datei neu wählen |
-| Whisper-Transkription ist nicht verfuegbar | Whisper nicht geladen | Modelle prüfen |
-| Die Sprache konnte nicht gewechselt werden. Bitte erneut versuchen. | Einstellen im Browser fehlgeschlagen | erneut versuchen |
+| **Ein anderer Auftrag läuft bereits.** | nur ein Auftrag gleichzeitig | laufenden Auftrag beenden oder warten |
+| **Der Sprachdienst ist noch nicht bereit.** | Modelle fehlen oder sind nicht geladen | Initialisierung prüfen, neu starten |
+| **Die Audiodatei überschreitet das Uploadlimit.** | über 100 MB | kleinere Datei nehmen |
+| **Die Audiodatei ist leer.** | leere Datei | Datei prüfen |
+| **Erlaubt sind nur WAV- und MP3-Dateien.** | falsches Format | WAV oder MP3 wählen |
+| **Die ausgewählte Stimme wurde nicht gefunden.** | Profil fehlt oder Name geändert | Stimme neu auswählen |
+| **Aus dem Dokument konnte kein Text extrahiert werden.** | gescanntes PDF, leere Datei, unlesbares EPUB | Textlayer prüfen, andere Datei nehmen |
+| **Mehrere Dateien haben denselben Ausgabenamen.** | gleiche Namen | Namen ändern |
+| **Eine Ausgabedatei mit diesem Namen ist bereits vorhanden.** | Name vergeben | anderen Namen wählen oder Datei löschen |
+| **Der Hörbuchkatalog ist ungültig oder unlesbar.** | Katalogdatei beschädigt | Katalogdatei sichern und herstellen |
+| **Das Hörbuch wurde geändert. Bitte erneut auswählen.** | Datei wurde außerhalb ersetzt | Stand neu laden, Datei neu wählen |
+| **Whisper-Transkription ist nicht verfügbar.** | Whisper nicht geladen | Modelle prüfen |
+| **Die Sprache konnte nicht gewechselt werden. Bitte erneut versuchen.** | Einstellen im Browser fehlgeschlagen | erneut versuchen |
 
 ## 12. Ordner und Sicherung
 

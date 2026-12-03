@@ -17,7 +17,7 @@ from hoerbuchgenerator.ui_language import (
     LANGUAGE_CONTROL_HTML,
 )
 from hoerbuchgenerator.ui_outputs import OUTPUT_LIBRARY_HTML, OUTPUT_LIBRARY_REFRESH_JS
-from hoerbuchgenerator.ui_translations import ui_text
+from hoerbuchgenerator.ui_translations import word
 from hoerbuchgenerator.voice_profiles import QWEN_LANGUAGES
 
 
@@ -37,111 +37,111 @@ def create_ui(
     übernimmt, sondern den laufenden Auftrag weiterverfolgt.
     """
     with gr.Blocks(
-        title=ui_text("app.title"),
+        title=word("app.title"),
         analytics_enabled=False,
         css=LANGUAGE_CONTROL_CSS,
         head=LANGUAGE_BOOTSTRAP_SCRIPT,
     ) as ui:
-        gr.Markdown(ui_text("app.heading"))
+        gr.Markdown(word("app.heading"))
         with gr.Row():
-            status = gr.Markdown(ui_text("app.loading"))
+            status = gr.Markdown(word("app.loading"))
             active_job_status = gr.Markdown()
             with gr.Column(scale=0, min_width=180):
                 cancel_button = gr.Button(
-                    ui_text("button.cancel"),
+                    word("button.cancel"),
                     interactive=False,
                 )
         job_id = gr.State("")
         ui_state = gr.State({})
         with gr.Tabs():
-            with gr.Tab(ui_text("voice.tab")):
-                gr.Markdown(ui_text("voice.heading"))
+            with gr.Tab(word("voice.tab")):
+                gr.Markdown(word("voice.heading"))
                 with gr.Row():
                     voice_name = gr.Textbox(
-                        label=ui_text("voice.name.label"),
-                        placeholder=ui_text("voice.name.placeholder"),
+                        label=word("voice.name.label"),
+                        placeholder=word("voice.name.placeholder"),
                         max_length=120,
                     )
                     voice_audio = gr.File(
-                        label=ui_text("voice.reference.label"),
+                        label=word("voice.reference.label"),
                         file_types=[".wav", ".mp3"],
                         type="filepath",
                     )
-                gr.Markdown(ui_text("voice.consent"))
+                gr.Markdown(word("voice.consent"))
                 create_button = gr.Button(
-                    ui_text("button.voice.create"),
+                    word("button.voice.create"),
                     variant="primary",
                 )
-                voice_status = gr.Markdown(ui_text("voice.idle"))
-                gr.Markdown(ui_text("voice.list.heading"))
+                voice_status = gr.Markdown(word("voice.idle"))
+                gr.Markdown(word("voice.list.heading"))
                 preview_voice = gr.Dropdown(
-                    label=ui_text("voice.preview.label"),
+                    label=word("voice.preview.label"),
                     choices=[],
                     value=None,
                 )
                 example = gr.Audio(
-                    label=ui_text("voice.example.label"),
+                    label=word("voice.example.label"),
                     type="filepath",
                     interactive=False,
                 )
             # Der Reiter mit der Hörbuchseite wird sofort aufgebaut, obwohl er nicht geöffnet
             # ist: das eingebettete HTML und sein Skript brauchen ein vorhandenes Ziel.
-            with gr.Tab(ui_text("synthesis.tab"), render_children=True):
-                gr.Markdown(ui_text("synthesis.heading"))
+            with gr.Tab(word("synthesis.tab"), render_children=True):
+                gr.Markdown(word("synthesis.heading"))
                 synthesis_text = gr.Textbox(
-                    label=ui_text("synthesis.text.label"),
+                    label=word("synthesis.text.label"),
                     lines=8,
                 )
                 synthesis_name = gr.Textbox(
-                    label=ui_text("synthesis.name.label")
+                    label=word("synthesis.name.label")
                 )
                 synthesis_files = gr.File(
-                    label=ui_text("synthesis.files.label"),
+                    label=word("synthesis.files.label"),
                     file_types=[".txt", ".pdf", ".epub"],
                     file_count="multiple",
                     type="filepath",
                 )
                 with gr.Row():
                     synthesis_voice = gr.Dropdown(
-                        label=ui_text("synthesis.voice.label"),
+                        label=word("synthesis.voice.label"),
                         choices=[],
                         value=None,
                     )
                     synthesis_language = gr.Dropdown(
-                        label=ui_text("synthesis.language.label"),
+                        label=word("synthesis.language.label"),
                         choices=[
-                            (ui_text("synthesis.language.auto"), "auto"),
+                            (word("synthesis.language.auto"), "auto"),
                             *[(language, language) for language in sorted(QWEN_LANGUAGES)],
                         ],
                         value="auto",
                     )
                     synthesis_format = gr.Dropdown(
-                        label=ui_text("synthesis.format.label"),
+                        label=word("synthesis.format.label"),
                         choices=["mp3", "wav"],
                         value="mp3",
                     )
                 synthesis_button = gr.Button(
-                    ui_text("button.synthesis"),
+                    word("button.synthesis"),
                     variant="primary",
                 )
-                synthesis_status = gr.Markdown(ui_text("synthesis.idle"))
+                synthesis_status = gr.Markdown(word("synthesis.idle"))
                 gr.HTML(OUTPUT_LIBRARY_HTML, padding=False)
-            with gr.Tab(ui_text("transcription.tab")):
-                gr.Markdown(ui_text("transcription.heading"))
+            with gr.Tab(word("transcription.tab")):
+                gr.Markdown(word("transcription.heading"))
                 transcription_audio = gr.File(
-                    label=ui_text("transcription.audio.label"),
+                    label=word("transcription.audio.label"),
                     file_types=[".wav", ".mp3"],
                     type="filepath",
                 )
                 transcription_button = gr.Button(
-                    ui_text("button.transcribe"),
+                    word("button.transcribe"),
                     variant="primary",
                 )
                 transcription_status = gr.Markdown(
-                    ui_text("transcription.idle")
+                    word("transcription.idle")
                 )
                 transcription_text = gr.Textbox(
-                    label=ui_text("transcription.result.label"),
+                    label=word("transcription.result.label"),
                     lines=12,
                 )
         gr.HTML(LANGUAGE_CONTROL_HTML)
