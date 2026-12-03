@@ -40,7 +40,7 @@ jobs are refused.
 - **Top:** the job state and the **Cancel** buttons.
 - **Middle:** four tabs: Voices, Voice Synthesis, Speech Synthesis, Audio to Text. In the Speech
   Synthesis tab there is also the audiobook list with playback, download and delete.
-- **Bottom:** the interface language selector.
+- **Bottom:** Gradio settings with the language selector.
 
 The state is refreshed every two seconds. New audiobooks appear while a job is still running.
 
@@ -159,10 +159,11 @@ cancelled job are removed. A voice profile that was already complete is kept.
 
 ## 9. Interface language
 
-At the bottom there is **Interface language** with `Deutsch`, `English`, `Français`, `Polski`. The
-choice is stored in the browser and stays after a reload. The interface language does **not** change
-the synthesis language and does **not** change the transcription language. If the change does not
-work, `Could not change the language. Please try again.` appears under the selector.
+The interface starts in German. Use the native language selector in Gradio settings at the
+bottom, not a separate dropdown. `Deutsch`, `English`, `Français`, and `Polski` are translated.
+The choice is stored in the browser and stays after a reload. All application text, including
+job status and the audiobook library, changes. This does **not** change the synthesis language
+and does **not** change the transcription language.
 
 ## 10. Limits
 
@@ -192,7 +193,6 @@ work, `Could not change the language. Please try again.` appears under the selec
 | **The audiobook catalog is invalid or unreadable.** | catalog file is damaged | save the catalog file and rebuild it |
 | **The audiobook has changed. Please select it again.** | the file was replaced outside the application | refresh, select the file again |
 | **Whisper transcription is unavailable.** | Whisper is not loaded | check the models |
-| **Could not change the language. Please try again.** | the browser change failed | try again |
 
 ## 12. Folders and backup
 
@@ -200,7 +200,7 @@ Under `data/`:
 
 - `data/voices/` - voice profiles with transcript, prompt and example audio,
 - `data/output/` - finished audiobooks,
-- `data/config/` - catalog file and the interface language,
+- `data/config/` - catalog file; the interface language stays in the browser,
 - `data/models/` - model folder,
 - `data/work/` - working folder; abandoned working folders are removed at start.
 

@@ -43,6 +43,15 @@ docker compose -f Testumgbung/compose.test.yaml run --rm --entrypoint bash test
 
 ## Verifizierter Lauf
 
+Am 2026-12-03 bestanden nach der Reparatur der nativen Gradio-Sprachumschaltung
+**244 Tests** im Testcontainer. Im separaten modellfreien UI-Container wurden
+Deutsch als Startsprache, die gespeicherte Sprachwahl sowie Deutsch, Englisch,
+Franzoesisch und Polnisch ueber Gradios Einstellungen geprueft. Status- und
+Fehlermeldungen, Schaltflaechen, die automatische Synthesesprache und die
+Hoerbuchliste wechselten mit. Die Anbindung an Gradios Locale-Store und
+Markdown-Renderer ist fuer die installierten Frontend-Module von Gradio 5.50
+geprueft; inkompatible Module werden beim App-Aufbau explizit abgewiesen.
+
 Am 2026-11-07 wurde das Image gebaut und die komplette Testsuite im Container
 ausgefuehrt: **53 bestanden**. Der FFmpeg-/FFprobe-Integrationstest lief dabei
 mit. Es gab eine nicht blockierende Starlette-Deprecation-Warnung.

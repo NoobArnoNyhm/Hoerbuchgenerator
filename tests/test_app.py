@@ -61,14 +61,17 @@ def test_gradio_ui_is_mounted_separately_and_hidden_from_api_schema():
     assert any(
         function.fn.__name__ == "submit_synthesis_ui"
         for function in blocks.fns.values()
+        if function.fn is not None
     )
     assert any(
         function.fn.__name__ == "load_voice_example_ui"
         for function in blocks.fns.values()
+        if function.fn is not None
     )
     assert any(
         function.fn.__name__ == "submit_transcription_ui"
         for function in blocks.fns.values()
+        if function.fn is not None
     )
     component_ids = {
         str(component.get("props", {}).get("label")): component["id"]

@@ -40,7 +40,7 @@ są odrzucane.
 - **U góry:** stan zadania i przyciski **Przerwij zadanie**.
 - **Pośrodku:** cztery karty: Głosy, Klonowanie głosu, Synteza mowy, Audio na tekst. Na karcie
   Synteza mowy stoi też zbiór audiobooków z odtwarzaniem, pobieraniem i usuwaniem.
-- **Na dole:** wybór `Język interfejsu`.
+- **Na dole:** ustawienia Gradio z wyborem języka.
 
 Stan jest odnawiany co dwie sekundy. Nowe audiobooki pojawiają się, gdy zadanie jeszcze pracuje.
 
@@ -160,10 +160,11 @@ zajęte. Nieukończone pliki przerwanego zadania są usuwane. Gotowy profil gło
 
 ## 9. Język interfejsu
 
-Na dole stoi `Język interfejsu` z `Deutsch`, `English`, `Français` i `Polski`. Wybór jest
-przechowywany w przeglądarce i zostaje po przeładowaniu. Język interfejsu **nie** zmienia języka
-syntezy mowy i **nie** zmienia języka transkrypcji. Gdy zmiana nie wychodzi,
-`Nie udało się zmienić języka. Proszę spróbować ponownie.` pojawia się pod polem wyboru.
+Interfejs uruchamia się po niemiecku. Język wybiera się w ustawieniach Gradio na dole,
+bez dodatkowego menu. `Deutsch`, `English`, `Français` i `Polski` mają tłumaczenia.
+Wybór zostaje w przeglądarce po przeładowaniu. Zmieniają się wszystkie teksty aplikacji,
+w tym stan zadań i biblioteka książek audio. To **nie** zmienia języka syntezy mowy
+i **nie** zmienia języka transkrypcji.
 
 ## 10. Limity
 
@@ -193,7 +194,6 @@ syntezy mowy i **nie** zmienia języka transkrypcji. Gdy zmiana nie wychodzi,
 | **Katalog audiobooków jest nieprawidłowy lub nieczytelny.** | plik katalogu uszkodzony | zabezpieczyć katalog i go odtworzyć |
 | **Audiobook został zmieniony. Proszę wybrać ponownie.** | plik został wymieniony poza aplikacją | odnowić stan, wybrać plik ponownie |
 | **Transkrypcja Whisper nie jest dostępna.** | Whisper nie jest wczytany | sprawdzić modele |
-| **Nie udało się zmienić języka. Proszę spróbować ponownie.** | ustawienie w przeglądarce nie wyszło | spróbować ponownie |
 
 ## 12. Foldery i kopie
 
@@ -201,7 +201,7 @@ Pod `data/` leżą:
 
 - `data/voices/` - profile głosów z transkryptem, promptem i audio przykładowym,
 - `data/output/` - gotowe audiobooki,
-- `data/config/` - plik katalogu i `Język interfejsu`,
+- `data/config/` - plik katalogu; język interfejsu zostaje w przeglądarce,
 - `data/models/` - foldery modeli,
 - `data/work/` - folder roboczy; przy starcie opuszczone foldery robocze są usuwane.
 

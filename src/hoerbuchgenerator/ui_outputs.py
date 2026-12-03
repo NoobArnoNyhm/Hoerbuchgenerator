@@ -64,7 +64,6 @@ _OUTPUT_TRANSLATIONS_JSON = html.escape(
 
 OUTPUT_LIBRARY_HTML = f"""
 <style>
-# Nach dem ersten Füllen wird die Seite sichtbar.
 .output-library {{ color: var(--body-text-color, #222); visibility: hidden; }}
 .output-library h2 {{ font-size: 1.25rem; font-weight: 600; margin-bottom: .75rem; }}
 .output-library .output-list {{ display: grid; gap: .75rem; }}
@@ -100,8 +99,6 @@ OUTPUT_LIBRARY_HTML = f"""
     .output-library .output-name, .output-library .output-player {{ grid-column: 1 / -1; }}
 }}
 </style>
-# Die Zeile bleibt leer; die Texte werden erst im Browser gesetzt, damit dieselbe
-# Übersetzung wie im Rest der Anwendung gilt und nichts doppelt gepflegt wird.
 <section id="output-library" class="output-library"
          aria-labelledby="output-library-title"
          data-translations="{_OUTPUT_TRANSLATIONS_JSON}">
@@ -129,16 +126,12 @@ OUTPUT_LIBRARY_HTML = f"""
 
 OUTPUT_LIBRARY_REFRESH_JS = """async () => {
     try {
-        # Import erst beim Aufruf: so hängt die Seite nicht an einem großen Skript, das
-        # beim Aufbau der Oberfläche geladen werden müsste.
         const library = await import("/assets/output-library.js");
         await library.refresh();
     } catch (error) {
         const root = document.querySelector("#output-library");
         const status = root?.querySelector(".output-status");
         if (root && status) {
-            # Der Fehlertext kommt aus dem eingebetteten JSON, damit die Fehlermeldung in der
-            # gewählten Sprache erscheint.
             const translations = JSON.parse(root.dataset.translations);
             status.textContent = window.__hoerbuchgeneratorUi.word("output.view_error", translations) + error.message;
             status.setAttribute("role", "alert");

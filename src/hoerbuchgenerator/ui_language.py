@@ -1,212 +1,168 @@
-"""Die Sprache der Oberflaeche und ihre Umschaltung im Browser.
+"""Synchronize application text with Gradio's native language setting."""
 
-Die Worte stehen in den Sprachdateien. Diese Datei legt fest, welche Sprache die Oberflaeche
-zeigt, und schaltet sie um. Sie nennt keine Sprache; die Sprachen kommen als Daten herein.
-"""
-
+import base64
 import html
 import json
+from collections.abc import Callable, Sequence
+from inspect import isasyncgenfunction
+from functools import wraps
+from pathlib import Path
+from typing import Any
 
-from fastapi import FastAPI
+import gradio as gr
+from gradio.i18n import I18nData
 
-from hoerbuchgenerator.ui_translations import (
-    CATALOG,
-    UI_FALLBACK_LOCALE,
-    UI_LOCALE_LABELS,
-    UI_LOCALES,
-    word,
-)
-
-# Name im Speicher des Browsers; deshalb bleibt die Sprache nach einem Neuladen erhalten.
-UI_LANGUAGE_STORAGE_KEY = "hoerbuchgenerator.ui-language"
+from hoerbuchgenerator.ui_translations import CATALOG, UI_FALLBACK_LOCALE
 
 
-def language_control_data():
-    """Die Daten der Sprachwahl: Sprachen, Fallback, Namen und Worte in jeder Sprache.
-
-    Dieselben Worte, die im Katalog stehen, stehen hier in einer Form, die der Leser versteht:
-    der Browser, der Gradio-Leser und der Pruefer lesen dieselben Daten.
-    """
-    return {
-        "languages": sorted(UI_LOCALES),
-        "fallback": UI_FALLBACK_LOCALE,
-        "labels": UI_LOCALE_LABELS,
-        "catalog": CATALOG,
-    }
+def _frontend_asset(pattern: str, export: str) -> str:
+    assets = Path(gr.__file__).parent / "templates" / "frontend" / "assets"
+    matches = [
+        path for path in assets.glob(pattern)
+        if export in path.read_text(encoding="utf-8")
+    ]
+    if len(matches) != 1:
+        raise RuntimeError(f"Unsupported Gradio language integration: {pattern}")
+    return f"/ui/assets/{matches[0].name}"
 
 
-def _data(value) -> str:
-    """Daten als Merkmalwert. quote=True, weil das Merkmal in Anfuehrungszeichen steht."""
-    return html.escape(json.dumps(value, ensure_ascii=False), quote=True)
+# Gradio 5.50 exposes these bundled modules, but no public default-locale option.
+_LOCALE_MODULE = _frontend_asset("init-*.js", "ae as r,Go as s")
+_MARKDOWN_MODULE = _frontend_asset("MarkdownCode-*.js", "qn as M")
 
 
-def language_control_html() -> str:
-    """Die Sprachwahl, aufgebaut aus dem Sprachbestand."""
-    options = "".join(
-        f'      <option value="{locale}">{UI_LOCALE_LABELS[locale]}</option>\n' for locale in UI_LOCALES
-    )
-    data = language_control_data()
-    return f"""
-<div class="language-control"
-     data-languages='{_data(data["languages"])}'
-     data-fallback='{_data(data["fallback"])}'
-     data-labels='{_data(data["labels"])}'
-     data-catalog='{_data(data["catalog"])}'>
-  <span class="language-control-label" data-i18n-key="language.control.label">{word("language.control.label", UI_FALLBACK_LOCALE)}</span>
-  <select class="language-select" data-i18n-title="language.control.label" title="{word("language.control.label", UI_FALLBACK_LOCALE)}">
-{options}  </select>
-  <span class="language-error" role="status" data-i18n-title="language.control.error" title="{word("language.control.error", UI_FALLBACK_LOCALE)}">{word("language.control.error", UI_FALLBACK_LOCALE)}</span>
-</div>
-"""
+def language_message(value: Any) -> str:
+    # Keep Gradio's eager value translation from discarding the original key.
+    encoded = base64.b64encode(str(value).encode("utf-8")).decode("ascii")
+    return f'<div class="localized-message" data-ui-message="{html.escape(encoded)}"></div>'
 
 
-# Die Sprachwahl steht in den Einstellungen. Der Pruefer findet sie an ihrem Schluessel, nicht
-# an einem uebersetzten Titel; deshalb braucht die Datei keine Titelliste.
-LANGUAGE_CONTROL_HTML = language_control_html()
+def localize_outputs(
+    callback: Callable[..., Any],
+    indices: Sequence[int],
+) -> Callable[..., Any]:
+    def convert(result: Sequence[Any]) -> tuple[Any, ...]:
+        values = list(result)
+        for index in indices:
+            if isinstance(values[index], (str, I18nData)):
+                values[index] = language_message(values[index])
+        return tuple(values)
+
+    if isasyncgenfunction(callback):
+        @wraps(callback)
+        async def stream(*args, **kwargs):
+            async for result in callback(*args, **kwargs):
+                yield convert(result)
+        return stream
+
+    @wraps(callback)
+    async def invoke(*args, **kwargs):
+        return convert(await callback(*args, **kwargs))
+    return invoke
 
 
-LANGUAGE_CONTROL_CSS = """
-.language-control { display: flex; flex-direction: column; align-items: baseline; gap: 6px; }
-.language-control-label { color: var(--body-text-color, #222); }
-.language-error { color: var(--color-status-error, #b00020); }
-.language-control select { min-width: 180px; }
-"""
+LANGUAGE_BOOTSTRAP_SCRIPT = f"""<script>
+window.__hoerbuchgeneratorCatalog = {json.dumps(CATALOG, ensure_ascii=True)};
+</script>"""
 
-
-LANGUAGE_BOOTSTRAP_SCRIPT = f"""
-(function () {{
-  const STORAGE_KEY = {json.dumps(UI_LANGUAGE_STORAGE_KEY, ensure_ascii=False)};
-  let control = null;
-  let data = null;
-
-  function readData() {{
-    control = control || document.querySelector('.language-control');
-    if (!control) return null;
-    data = {{
-      languages: new Set(JSON.parse(control.dataset.languages)),
-      fallback: JSON.parse(control.dataset.fallback),
-      labels: JSON.parse(control.dataset.labels),
-      catalog: JSON.parse(control.dataset.catalog)
+LANGUAGE_INIT_JS = f"""async () => {{
+    if (window.__hoerbuchgeneratorUi) return;
+    const {{ r: locale }} = await import({json.dumps(_LOCALE_MODULE)});
+    const {{ s: setupi18n }} = await import({json.dumps(_LOCALE_MODULE)});
+    const {{ M: Markdown }} = await import({json.dumps(_MARKDOWN_MODULE)});
+    const catalog = window.__hoerbuchgeneratorCatalog;
+    const fallback = {json.dumps(UI_FALLBACK_LOCALE)};
+    const storageKey = "hoerbuchgenerator.gradio-language";
+    const renderers = new Map();
+    const buttonKeys = {{
+        "ui-cancel": "button.cancel",
+        "ui-create": "button.voice.create",
+        "ui-synthesize": "button.synthesis",
+        "ui-transcribe": "button.transcribe"
     }};
-    return data;
-  }}
 
-  function resolveLocale(value) {{
-    const known = readData();
-    if (!known) return value;
-    if (known.languages.has(value)) return value;
-    const parts = String(value || '').split('-');
-    const base = parts[0];
-    const full = parts.length > 1 ? base + '-' + parts[parts.length - 1].toUpperCase() : '';
-    if (full && known.languages.has(full)) return full;
-    if (known.languages.has(base)) return base;
-    return known.fallback;
-  }}
+    function resolveLocale(value) {{
+        if (catalog[value]) return value;
+        const base = String(value || "").split("-")[0];
+        return catalog[base] ? base : fallback;
+    }}
 
-  function word(key, words) {{
-    const known = readData();
-    const wordsInLanguage = words || (known ? known.catalog[resolveLocale(document.documentElement.lang)] : null);
-    const value = wordsInLanguage ? wordsInLanguage[key] : undefined;
-    return value === undefined ? key : value;
-  }}
+    function word(key, words) {{
+        const language = resolveLocale(document.documentElement.lang);
+        return (words || catalog)[language]?.[key] ?? catalog[fallback][key] ?? key;
+    }}
 
-  window.__hoerbuchgeneratorUi = {{ word: word, resolveLocale: resolveLocale, storageKey: STORAGE_KEY }};
+    function translate(value) {{
+        return value.replace(/__i18n__(\\{{[^{{}}]*\\}})/g, (marker, data) => {{
+            const metadata = JSON.parse(data);
+            return word(metadata.key);
+        }});
+    }}
 
-  function readSaved() {{
+    function render() {{
+        document.querySelectorAll("[data-ui-message]").forEach((node) => {{
+            const bytes = Uint8Array.from(atob(node.dataset.uiMessage), char => char.charCodeAt(0));
+            const message = translate(new TextDecoder().decode(bytes));
+            let renderer = renderers.get(node);
+            if (!renderer) {{
+                renderer = new Markdown({{
+                    target: node,
+                    props: {{ message, chatbot: false, sanitize_html: true, latex_delimiters: [] }}
+                }});
+                renderers.set(node, renderer);
+            }} else if (renderer.message !== message) {{
+                renderer.$set({{ message }});
+            }}
+        }});
+        for (const [node, renderer] of renderers) {{
+            if (!node.isConnected) {{
+                renderer.$destroy();
+                renderers.delete(node);
+            }}
+        }}
+        for (const [id, key] of Object.entries(buttonKeys)) {{
+            const button = document.getElementById(id);
+            if (button && button.textContent !== word(key)) button.textContent = word(key);
+        }}
+        const languageControl = document.getElementById("ui-synthesis-language");
+        if (languageControl) {{
+            const key = "synthesis.language.auto";
+            const labels = Object.values(catalog).map(words => words[key]);
+            const input = languageControl.querySelector('input[role="listbox"]');
+            if (input && labels.includes(input.value) && input.value !== word(key)) {{
+                input.value = word(key);
+            }}
+            const option = languageControl.querySelector('[role="option"][data-index="0"]');
+            if (option) {{
+                option.setAttribute("aria-label", word(key));
+                for (const node of option.childNodes) {{
+                    if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()
+                        && node.textContent !== word(key)) node.textContent = word(key);
+                }}
+            }}
+        }}
+        const title = word("app.title");
+        if (document.title !== title) document.title = title;
+    }}
+
+    window.__hoerbuchgeneratorUi = {{ word, resolveLocale }};
+    let saved = null;
     try {{
-      return JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+        saved = JSON.parse(localStorage.getItem(storageKey));
     }} catch (error) {{
-      return null;
+        console.error("Could not read the Gradio language preference.", error);
     }}
-  }}
-
-  function applyText() {{
-    document.body.querySelectorAll('[data-i18n-key]').forEach((node) => {{
-      const key = node.getAttribute('data-i18n-key');
-      const text = word(key);
-      if (node.tagName === 'INPUT') {{
-        node.placeholder = text;
-      }} else {{
-        node.textContent = text;
-      }}
-    }});
-    document.body.querySelectorAll('[data-i18n-title]').forEach((node) => {{
-      node.title = word(node.getAttribute('data-i18n-title'));
-    }});
-  }}
-
-  function hideNativeLanguageSetting() {{
-    const row = document.querySelector('[data-i18n-key="language.control.label"]');
-    if (row) row.closest('.block')?.remove();
-  }}
-
-  function applyLanguage(value) {{
-    const language = resolveLocale(value);
-    document.documentElement.lang = language;
-    try {{
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(language));
-    }} catch (error) {{
-      // Ohne Speicher bleibt die Sprache nur fuer diese Seite.
-    }}
-
-    const select = control.querySelector('select');
-    if (select) select.value = language;
-    applyText();
-
-    // Der feste Teil ist uebersetzt, der bewegliche Teil ist der gemerkte Wert.
-    const error = control.querySelector('.language-error');
-    const saved = readSaved();
-    error.textContent = saved && saved !== language ? word('language.control.error') + saved : word('language.control.error');
-    document.title = word('app.title');
-    document.dispatchEvent(new CustomEvent('hoerbuchgenerator:language', {{
-      detail: {{
-        language: language,
-        requested: new URLSearchParams(window.location.search).get('gradioLanguage') || saved || language
-      }}
-    }}));
-  }}
-
-  function start() {{
-    if (!readData()) {{
-      setTimeout(start, 50);
-      return;
-    }}
-    const params = new URLSearchParams(window.location.search);
-    applyLanguage(params.get('gradioLanguage') || readSaved() || data.fallback);
-    const select = control.querySelector('select');
-    if (select) select.addEventListener('change', () => applyLanguage(select.value));
-    const observer = new MutationObserver(applyText);
-    observer.observe(document.body, {{
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ['data-i18n-key', 'data-i18n-title']
-    }});
-  }}
-
-  start();
-}})();
-"""
-
-
-def register_language_control(app: FastAPI) -> None:
-    """Sprachwahl und Fehlerfarbe in die Seite bringen."""
-
-    @app.get("/sprache")
-    def language_page() -> str:
-        """Die Seite der Sprache, in der gewaehlten Sprache."""
-        return f"""<!doctype html>
-<html lang="{UI_FALLBACK_LOCALE}">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{html.escape(word("app.title", UI_FALLBACK_LOCALE))} · {html.escape(word("language.page", UI_FALLBACK_LOCALE))}</title>
-    <style>{LANGUAGE_CONTROL_CSS}</style>
-  </head>
-  <body>
-    {LANGUAGE_CONTROL_HTML}
-    <script>
-{LANGUAGE_BOOTSTRAP_SCRIPT}
-    </script>
-  </body>
-</html>"""
+    const initial = resolveLocale(saved || fallback);
+    await setupi18n(undefined, initial);
+    await locale.set(initial);
+    render();
+    new MutationObserver(render).observe(document.body, {{ childList: true, subtree: true }});
+    new MutationObserver(() => {{
+        render();
+        try {{
+            localStorage.setItem(storageKey, JSON.stringify(document.documentElement.lang));
+        }} catch (error) {{
+            console.error("Could not save the Gradio language preference.", error);
+        }}
+    }}).observe(document.documentElement, {{ attributes: true, attributeFilter: ["lang"] }});
+}}"""

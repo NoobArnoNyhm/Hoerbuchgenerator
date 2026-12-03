@@ -121,8 +121,10 @@ in der UI als Vorschau abgespielt. Im dritten Tab **Audio zu Text** koennen Sie
 eine WAV- oder MP3-Datei vollstaendig mit Whisper transkribieren lassen. Der
 erkannte Text und die Sprache erscheinen nach Abschluss in der UI; der Auftrag
 teilt sich den globalen Auftragsslot und wird nicht als Datei gespeichert. Die
-Oberfläche startet auf Deutsch. Über die Sprachauswahl am unteren Rand kann
-auf Englisch umgeschaltet werden; die Auswahl wird lokal im Browser gespeichert.
+Oberfläche startet auf Deutsch. Die native Gradio-Sprachauswahl unter
+**Einstellungen** wechselt auch die Anwendungstexte und die Hörbuchliste.
+Deutsch, Englisch, Französisch und Polnisch sind übersetzt; die Auswahl wird
+lokal im Browser gespeichert.
 Die UI-Sprache ändert weder die Synthese- noch die Transkriptionssprache. Die
 API-Aufrufe bleiben weiterhin verfügbar:
 

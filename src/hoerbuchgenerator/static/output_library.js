@@ -19,6 +19,9 @@ function createLibrary(libraryRoot) {
     const rows = new Map();
     let selected = null;
     let inFlight = null;
+    let loadError = null;
+    let deleteError = null;
+    let loading = false;
 
     const word = (key) => ui.word(key, translations);
 
@@ -47,8 +50,16 @@ function createLibrary(libraryRoot) {
 
     function setLocale() {
         libraryRoot.querySelectorAll("[data-i18n-key]").forEach((element) => {
-            element.textContent = word(element.dataset.i18nKey);
+            if (element !== status) {
+                element.textContent = word(element.dataset.i18nKey);
+            }
         });
+        status.textContent = loadError
+            ? word("output.load_error") + displayError(loadError)
+            : loading ? word("output.loading") : "";
+        dialogError.textContent = deleteError
+            ? word("output.delete_error") + displayError(deleteError)
+            : "";
         for (const [row, file] of rows) {
             applyRowWords(row, file);
         }
@@ -129,6 +140,8 @@ function createLibrary(libraryRoot) {
     }
 
     async function update() {
+        loading = true;
+        loadError = null;
         status.textContent = word("output.loading");
         status.setAttribute("role", "status");
         empty.hidden = true;
@@ -136,8 +149,11 @@ function createLibrary(libraryRoot) {
             const result = await request(LIBRARY_URL);
             reconcile(result.files);
         } catch (error) {
+            loadError = error;
             status.textContent = word("output.load_error") + displayError(error);
             status.setAttribute("role", "alert");
+        } finally {
+            loading = false;
         }
     }
 
@@ -156,6 +172,7 @@ function createLibrary(libraryRoot) {
     function openDeleteDialog(file) {
         selected = file;
         dialogName.textContent = file.name;
+        deleteError = null;
         dialogError.textContent = "";
         confirmButton.disabled = false;
         dialog.showModal();
@@ -178,6 +195,7 @@ function createLibrary(libraryRoot) {
         }
         const file = selected;
         confirmButton.disabled = true;
+        deleteError = null;
         dialogError.textContent = "";
         try {
             await request(file.url, {
@@ -187,6 +205,7 @@ function createLibrary(libraryRoot) {
             dialog.close();
             await refresh();
         } catch (error) {
+            deleteError = error;
             confirmButton.disabled = false;
             dialogError.textContent = word("output.delete_error") + displayError(error);
         }

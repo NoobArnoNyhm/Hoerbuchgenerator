@@ -13,11 +13,12 @@ import gradio as gr
 from hoerbuchgenerator.ui_callbacks import create_ui_callbacks as create_ui_callbacks
 from hoerbuchgenerator.ui_language import (
     LANGUAGE_BOOTSTRAP_SCRIPT,
-    LANGUAGE_CONTROL_CSS,
-    LANGUAGE_CONTROL_HTML,
+    LANGUAGE_INIT_JS,
+    language_message,
+    localize_outputs,
 )
 from hoerbuchgenerator.ui_outputs import OUTPUT_LIBRARY_HTML, OUTPUT_LIBRARY_REFRESH_JS
-from hoerbuchgenerator.ui_translations import word
+from hoerbuchgenerator.ui_translations import UI_FALLBACK_LOCALE, word
 from hoerbuchgenerator.voice_profiles import QWEN_LANGUAGES
 
 
@@ -39,23 +40,33 @@ def create_ui(
     with gr.Blocks(
         title=word("app.title"),
         analytics_enabled=False,
-        css=LANGUAGE_CONTROL_CSS,
         head=LANGUAGE_BOOTSTRAP_SCRIPT,
     ) as ui:
-        gr.Markdown(word("app.heading"))
+        def message(value=""):
+            return gr.HTML(language_message(value), padding=False)
+
+        submit_voice = localize_outputs(submit_voice, [1])
+        submit_synthesis = localize_outputs(submit_synthesis, [1])
+        submit_transcription = localize_outputs(submit_transcription, [1])
+        refresh_voice = localize_outputs(refresh_voice, [1, 2, 3, 11, 14])
+        cancel_voice = localize_outputs(cancel_voice, [0, 1, 2])
+        stream_job = localize_outputs(stream_job, [1, 2, 3, 11, 14])
+
+        message(word("app.heading"))
         with gr.Row():
-            status = gr.Markdown(word("app.loading"))
-            active_job_status = gr.Markdown()
+            status = message(word("app.loading"))
+            active_job_status = message()
             with gr.Column(scale=0, min_width=180):
                 cancel_button = gr.Button(
                     word("button.cancel"),
                     interactive=False,
+                    elem_id="ui-cancel",
                 )
         job_id = gr.State("")
         ui_state = gr.State({})
         with gr.Tabs():
             with gr.Tab(word("voice.tab")):
-                gr.Markdown(word("voice.heading"))
+                message(word("voice.heading"))
                 with gr.Row():
                     voice_name = gr.Textbox(
                         label=word("voice.name.label"),
@@ -67,13 +78,14 @@ def create_ui(
                         file_types=[".wav", ".mp3"],
                         type="filepath",
                     )
-                gr.Markdown(word("voice.consent"))
+                message(word("voice.consent"))
                 create_button = gr.Button(
                     word("button.voice.create"),
                     variant="primary",
+                    elem_id="ui-create",
                 )
-                voice_status = gr.Markdown(word("voice.idle"))
-                gr.Markdown(word("voice.list.heading"))
+                voice_status = message(word("voice.idle"))
+                message(word("voice.list.heading"))
                 preview_voice = gr.Dropdown(
                     label=word("voice.preview.label"),
                     choices=[],
@@ -87,7 +99,7 @@ def create_ui(
             # Der Reiter mit der Hörbuchseite wird sofort aufgebaut, obwohl er nicht geöffnet
             # ist: das eingebettete HTML und sein Skript brauchen ein vorhandenes Ziel.
             with gr.Tab(word("synthesis.tab"), render_children=True):
-                gr.Markdown(word("synthesis.heading"))
+                message(word("synthesis.heading"))
                 synthesis_text = gr.Textbox(
                     label=word("synthesis.text.label"),
                     lines=8,
@@ -110,10 +122,11 @@ def create_ui(
                     synthesis_language = gr.Dropdown(
                         label=word("synthesis.language.label"),
                         choices=[
-                            (word("synthesis.language.auto"), "auto"),
+                            (word("synthesis.language.auto", UI_FALLBACK_LOCALE), "auto"),
                             *[(language, language) for language in sorted(QWEN_LANGUAGES)],
                         ],
                         value="auto",
+                        elem_id="ui-synthesis-language",
                     )
                     synthesis_format = gr.Dropdown(
                         label=word("synthesis.format.label"),
@@ -123,11 +136,12 @@ def create_ui(
                 synthesis_button = gr.Button(
                     word("button.synthesis"),
                     variant="primary",
+                    elem_id="ui-synthesize",
                 )
-                synthesis_status = gr.Markdown(word("synthesis.idle"))
+                synthesis_status = message(word("synthesis.idle"))
                 gr.HTML(OUTPUT_LIBRARY_HTML, padding=False)
             with gr.Tab(word("transcription.tab")):
-                gr.Markdown(word("transcription.heading"))
+                message(word("transcription.heading"))
                 transcription_audio = gr.File(
                     label=word("transcription.audio.label"),
                     file_types=[".wav", ".mp3"],
@@ -136,15 +150,15 @@ def create_ui(
                 transcription_button = gr.Button(
                     word("button.transcribe"),
                     variant="primary",
+                    elem_id="ui-transcribe",
                 )
-                transcription_status = gr.Markdown(
+                transcription_status = message(
                     word("transcription.idle")
                 )
                 transcription_text = gr.Textbox(
                     label=word("transcription.result.label"),
                     lines=12,
                 )
-        gr.HTML(LANGUAGE_CONTROL_HTML)
         # Unsichtbares Feld, das nur als Auslöser dient: wenn ein Auftrag endet, wird sein
         # Wert gesetzt und das Browser-Skript lädt die Hörbuchseite neu.
         output_refresh_signal = gr.Textbox(value="", visible=False)
@@ -202,6 +216,7 @@ def create_ui(
             refresh_voice,
             inputs=[job_id, preview_voice, synthesis_voice, ui_state],
             outputs=status_outputs,
+            js=f"async (...args) => {{ await ({LANGUAGE_INIT_JS})(); return args; }}",
         )
         load_event.then(
             stream_job,
@@ -253,7 +268,7 @@ def create_ui(
             inputs=[preview_voice],
             outputs=[example],
         )
-        ui.load(fn=None, js=OUTPUT_LIBRARY_REFRESH_JS)
+        load_event.then(fn=None, js=OUTPUT_LIBRARY_REFRESH_JS)
         output_refresh_signal.change(fn=None, js=OUTPUT_LIBRARY_REFRESH_JS)
     # Die Warteschlange erlaubt mehrere gleichzeitige Ereignisse; Verlauf wird nicht
     # gespeichert, weil Formulare Audiodateien und Texte enthalten.

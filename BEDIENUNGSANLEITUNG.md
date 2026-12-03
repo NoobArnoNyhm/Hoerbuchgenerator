@@ -41,7 +41,7 @@ Anwendung nutzbar, aber Aufträge werden abgelehnt.
 - **Oben:** der Auftragsstand und die Buttons **Auftrag abbrechen**.
 - **Mitte:** vier Reiter: Stimmen, Stimmklon, Sprachsynthese, Audio zu Text. Im Reiter
   Sprachsynthese steht außerdem der Hörbuchbestand mit Wiedergabe, Download und Löschen.
-- **Unten:** die Sprachauswahl der Oberfläche.
+- **Unten:** die Gradio-Einstellungen mit der Sprachauswahl.
 
 Der Stand wird alle zwei Sekunden erneuert. Neue Hörbücher erscheinen, während ein Auftrag noch
 läuft.
@@ -164,11 +164,11 @@ fertiges Stimmprofil bleibt erhalten.
 
 ## 9. Sprache der Oberfläche
 
-Unten steht **Sprache der Oberfläche** mit `Deutsch`, `English`, `Français`, `Polski`. Die Auswahl wird im Browser
-gespeichert und bleibt nach einem Neuladen erhalten. Die Sprache der Oberfläche ändert **nicht**
-die Sprache der Sprachsynthese und **nicht** die Sprache der Transkription. Wenn das Einstellen
-nicht gelingt, erscheint `Die Sprache konnte nicht gewechselt werden. Bitte erneut versuchen.` unter
-dem Auswahlfeld.
+Die Oberfläche startet auf Deutsch. Die Sprache wird in den Gradio-Einstellungen am unteren
+Rand gewählt, nicht in einem zusätzlichen Dropdown. `Deutsch`, `English`, `Français` und
+`Polski` sind übersetzt. Die Auswahl bleibt im Browser nach einem Neuladen erhalten und
+ändert alle Anwendungstexte einschließlich Statusmeldungen und Hörbuchliste. Sie ändert
+**nicht** die Sprache der Sprachsynthese und **nicht** die Sprache der Transkription.
 
 ## 10. Grenzen
 
@@ -198,7 +198,6 @@ dem Auswahlfeld.
 | **Der Hörbuchkatalog ist ungültig oder unlesbar.** | Katalogdatei beschädigt | Katalogdatei sichern und herstellen |
 | **Das Hörbuch wurde geändert. Bitte erneut auswählen.** | Datei wurde außerhalb ersetzt | Stand neu laden, Datei neu wählen |
 | **Whisper-Transkription ist nicht verfügbar.** | Whisper nicht geladen | Modelle prüfen |
-| **Die Sprache konnte nicht gewechselt werden. Bitte erneut versuchen.** | Einstellen im Browser fehlgeschlagen | erneut versuchen |
 
 ## 12. Ordner und Sicherung
 
@@ -206,7 +205,7 @@ Unter `data/` liegen:
 
 - `data/voices/` - Stimmprofile mit Transkript, Prompt und Beispielaudio,
 - `data/output/` - fertige Hörbücher,
-- `data/config/` - Katalogdatei und Sprache der Oberfläche,
+- `data/config/` - Katalogdatei; die UI-Sprache bleibt im Browser,
 - `data/models/` - Modellordner,
 - `data/work/` - Arbeitsordner; beim Start werden verwaiste Arbeitsordner entfernt.
 

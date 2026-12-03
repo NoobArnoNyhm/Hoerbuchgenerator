@@ -101,9 +101,8 @@ def test_language_section_names_all_languages_and_stays_separate_from_speech():
         for other in _language_files():
             assert other.LABEL in section, f"{module.LOCALE}: {other.LABEL}"
 
-        # Der Handbuchtext nennt die Steuerung mit dem catalogischen Wert.
-        assert module.CATALOG["language.control.label"] in section, module.LOCALE
-        assert module.CATALOG["language.control.error"] in section, module.LOCALE
+        assert "Gradio" in section, module.LOCALE
+        assert module.CATALOG["language.control.error"] not in section, module.LOCALE
 
 
 def test_message_table_matches_the_catalog():

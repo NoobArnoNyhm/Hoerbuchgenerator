@@ -1,5 +1,6 @@
 import asyncio
 import json
+from inspect import unwrap
 from pathlib import Path
 import time
 from threading import Event
@@ -16,6 +17,7 @@ from spelling import real_spelling
 from hoerbuchgenerator.main import create_app
 from hoerbuchgenerator.synthesis import MAX_SYNTHESIS_FILES, MAX_TEXT_BYTES
 from hoerbuchgenerator.ui import create_ui_callbacks
+from hoerbuchgenerator.ui_language import language_message
 from hoerbuchgenerator.ui_status import _format_remaining_time
 from hoerbuchgenerator.ui_translations import GRADIO_I18N, CATALOG
 
@@ -38,7 +40,7 @@ def normalize_i18n(value):
 
 def ui_callback(ui, name):
     return next(
-        function.fn
+        unwrap(function.fn)
         for function in ui.fns.values()
         if function.fn is not None and function.fn.__name__ == name
     )
@@ -311,7 +313,7 @@ def test_gradio_submission_uses_shared_job_and_displays_created_example(tmp_path
     load_example = next(
         function.fn
         for function in ui.fns.values()
-        if function.fn.__name__ == "load_voice_example_ui"
+        if function.fn is not None and function.fn.__name__ == "load_voice_example_ui"
     )
     assert load_example("another-voice") == str(
         tmp_path / "voices" / "another-voice" / "example.wav"
@@ -389,9 +391,9 @@ def test_gradio_separates_synthesis_views_and_shares_top_status(tmp_path):
     notice = next(
         components[component_id]
         for component_id in voice_tab_ids
-        if components[component_id]["type"] == "markdown"
+        if components[component_id]["type"] == "html"
         and str(components[component_id]["props"].get("value"))
-        == str(translated("voice.consent"))
+        == language_message(translated("voice.consent"))
     )
     german_notice = CATALOG["de"]["voice.consent"]
     english_notice = CATALOG["en"]["voice.consent"]
@@ -432,9 +434,9 @@ def test_gradio_separates_synthesis_views_and_shares_top_status(tmp_path):
     )
     status = next(
         component for component in components.values()
-        if component["type"] == "markdown"
+        if component["type"] == "html"
         and component["props"].get("value")
-        == str(translated("app.loading"))
+        == language_message(translated("app.loading"))
     )
     status_row = next(
         node for node in config["layout"]["children"]
@@ -772,12 +774,7 @@ def test_gradio_streams_job_updates_and_refreshes_output_library_on_success(tmp_
                 ],
             },
         )
-        stream = next(
-            function.fn
-            for function in ui.fns.values()
-            if function.fn is not None
-            and function.fn.__name__ == "stream_job_ui"
-        )
+        stream = ui_callback(ui, "stream_job_ui")
         updates = [
             update
             async for update in stream(job["id"], None, None)
@@ -903,7 +900,7 @@ def test_gradio_has_no_timer_and_streams_each_job_type(tmp_path):
         target[1]
         for dependency in library_refresh_events
         for target in dependency["targets"]
-    } == {"change", "load"}
+    } == {"change", "then"}
     assert any(
         str(target[0]) == str(output_refresh["id"]) and target[1] == "change"
         for dependency in library_refresh_events

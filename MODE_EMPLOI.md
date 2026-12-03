@@ -43,7 +43,7 @@ reste utilisable, mais les tâches sont refusées.
 - **Au milieu :** quatre onglets : Voix, Synthèse de voix, Synthèse vocale, Audio vers texte. Dans
   l'onglet Synthèse vocale se trouve aussi le stock de livres audio avec lecture, téléchargement
   et suppression.
-- **En bas :** la sélection `Langue de l'interface`.
+- **En bas :** les paramètres Gradio avec le choix de la langue.
 
 L'état est renouvelé toutes les deux secondes. Les nouveaux livres audio apparaissent pendant
 qu'une tâche tourne encore.
@@ -167,11 +167,11 @@ fini reste gardé.
 
 ## 9. Langue de l'interface
 
-En bas se trouve `Langue de l'interface` avec `Deutsch`, `English`, `Français` et `Polski`. Le
-choix est gardé dans le navigateur et reste après un rechargement. La langue de l'interface change
-**pas** la langue de la synthèse vocale et **pas** la langue de la transcription. Quand le
-changement ne réussit pas, `La langue n'a pas pu être changée. Veuillez réessayer.` apparaît sous la
-sélection.
+L'interface démarre en allemand. La langue se choisit dans les paramètres Gradio en bas,
+sans menu supplémentaire. `Deutsch`, `English`, `Français` et `Polski` sont traduits.
+Le choix reste dans le navigateur après un rechargement. Tous les textes de l'application,
+y compris l'état des tâches et les livres audio, changent. Cela ne change **pas** la langue
+de la synthèse vocale et **pas** la langue de la transcription.
 
 ## 10. Limites
 
@@ -201,7 +201,6 @@ sélection.
 | **Le catalogue de livres audio est invalide ou illisible.** | fichier de catalogue endommagé | sauvegarder le catalogue et le rétablir |
 | **Le livre audio a été modifié. Veuillez le choisir à nouveau.** | le fichier a été remplacé hors de l'application | charger l'état de nouveau, choisir le fichier de nouveau |
 | **La transcription Whisper n'est pas disponible.** | Whisper n'est pas chargé | vérifier les modèles |
-| **La langue n'a pas pu être changée. Veuillez réessayer.** | le réglage dans le navigateur a échoué | essayer de nouveau |
 
 ## 12. Dossiers et sauvegarde
 
@@ -209,7 +208,7 @@ Sous `data/` se trouvent :
 
 - `data/voices/` - les profils de voix avec texte, prompt et audio d'exemple,
 - `data/output/` - les livres audio finis,
-- `data/config/` - le fichier de catalogue et `Langue de l'interface`,
+- `data/config/` - le fichier de catalogue ; la langue reste dans le navigateur,
 - `data/models/` - les dossiers de modèles,
 - `data/work/` - le dossier de travail ; au démarrage les dossiers de travail abandonnés sont
   enlevés.

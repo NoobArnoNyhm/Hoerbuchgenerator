@@ -70,21 +70,6 @@ def language_files():
     return [(path, found[path]) for path in sorted(found)]
 
 
-def _control_html() -> str:
-    """Die Sprachsteuerung, wie das Startskript sie liest, ohne die HTML-Zeichen."""
-    from hoerbuchgenerator.ui_language import language_control_html
-
-    return html.unescape(language_control_html())
-
-
-def _control_data() -> dict:
-    """Die Daten der Sprachsteuerung, als Merkmalswert und als Wert der Sprache."""
-    text = _control_html()
-    data = {m.group(1): m.group(2) for m in re.finditer(r"data-([\w-]+)=\"([^\"]*)\"", text)}
-    data |= {m.group(1): m.group(2) for m in re.finditer(r"data-([\w-]+)='([^']*)'", text)}
-    return data
-
-
 def _embedded_translations() -> dict:
     """Die Werte, wie das Startskript sie in die Ausgabeseite schreibt."""
     match = re.search(r'data-translations="([^"]+)"', OUTPUT_LIBRARY_HTML)
@@ -126,13 +111,7 @@ def test_exactly_one_file_declares_the_fallback():
     assert UI_FALLBACK_LOCALE == declared[0].LOCALE
     assert CATALOG[UI_FALLBACK_LOCALE] is declared[0].CATALOG
     assert UI_LOCALE_LABELS[UI_FALLBACK_LOCALE] == declared[0].LABEL
-    data = _control_data()
-    assert json.loads(data["languages"]) == sorted(UI_LOCALES)
-    assert json.loads(data["fallback"]) == declared[0].LOCALE
-    assert json.loads(data["labels"])[declared[0].LOCALE] == declared[0].LABEL
-    # Die Steuerung zeigt die Worte der Ausweichsprache, nicht eigene Worte.
-    for key in ("language.control.label", "language.control.error"):
-        assert f">{declared[0].CATALOG[key]}</span>" in _control_html(), key
+    assert UI_FALLBACK_LOCALE == "de"
 
 
 def test_files_share_the_key_list():

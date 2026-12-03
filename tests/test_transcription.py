@@ -1,4 +1,5 @@
 import asyncio
+from inspect import unwrap
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -18,7 +19,7 @@ def translated(key):
 
 def ui_callback(ui, name):
     return next(
-        function.fn
+        unwrap(function.fn)
         for function in ui.fns.values()
         if function.fn is not None and function.fn.__name__ == name
     )
