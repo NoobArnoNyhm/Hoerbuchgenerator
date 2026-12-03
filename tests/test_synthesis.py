@@ -1,10 +1,13 @@
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import wave
 
 import numpy as np
 import pytest
 
+from hoerbuchgenerator.audio_id3 import ALBUM, GENRE, REPO_URL
 from hoerbuchgenerator.synthesis import (
     PAUSE_BETWEEN_CHUNKS_SECONDS,
     PAUSE_BETWEEN_PARAGRAPHS_SECONDS,
@@ -12,6 +15,8 @@ from hoerbuchgenerator.synthesis import (
     _chunks_with_pauses,
     synthesize_file,
 )
+
+SKIP_ROUNDTRIP = not shutil.which("ffmpeg") or not shutil.which("ffprobe")
 
 
 class FakeSynthesizer:
@@ -216,3 +221,90 @@ def test_synthesis_rejects_duplicate_destination(tmp_path):
         )
 
     assert (output_dir / "kapitel.wav").read_bytes() == b"existing"
+
+
+def create_voice_with_name(tmp_path, name):
+    """Stimmprofil mit Anzeigename; der Anzeigename wird der Interpret."""
+    voice_dir = create_voice(tmp_path)
+    metadata = json.loads((voice_dir / "metadata.json").read_text(encoding="utf-8"))
+    metadata["name"] = name
+    (voice_dir / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+    return voice_dir
+
+
+def read_tags(path):
+    """Tags lesen; ohne ID3-Header ist das Ergebnis eine leere Zuordnung."""
+    result = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-show_format",
+            "-show_entries", "format_tags", "-of", "json", str(path),
+        ],
+        check=False,
+        capture_output=True,
+        timeout=60,
+    )
+    if result.returncode != 0:
+        raise AssertionError(result.stderr.decode("utf-8", "replace"))
+    return json.loads(result.stdout.decode("utf-8"))["format"].get("tags", {})
+
+
+@pytest.mark.skipif(SKIP_ROUNDTRIP, reason="FFmpeg und FFprobe werden für die Rundlauf-Tests benötigt")
+def test_mp3_ausgabe_erhaelt_die_festgelegten_tags(tmp_path):
+    voice_dir = create_voice_with_name(tmp_path, "Meine Stimme")
+    output_dir = tmp_path / "output"
+
+    result = synthesize_file(
+        FakeSynthesizer(),
+        voice_dir,
+        "Ein kurzer Text fuer die Synthese.",
+        "Mördersommer",
+        output_dir,
+        "mp3",
+        tmp_path / "work",
+    )
+
+    # Der Dateiname bleibt der Slug; der Titel ist der Anzeigename.
+    assert result["name"] == "moerdersommer.mp3"
+    tags = read_tags(output_dir / result["name"])
+    assert tags["title"] == "Mördersommer"
+    assert tags["artist"] == "Meine Stimme"
+    assert tags["album"] == ALBUM
+    assert tags["genre"] == GENRE
+    assert tags["comment"] == REPO_URL
+
+
+@pytest.mark.skipif(SKIP_ROUNDTRIP, reason="FFmpeg und FFprobe werden für die Rundlauf-Tests benötigt")
+def test_wav_ausgabe_erhaelt_keine_tags(tmp_path):
+    output_dir = tmp_path / "output"
+
+    result = synthesize_file(
+        FakeSynthesizer(),
+        create_voice_with_name(tmp_path, "Meine Stimme"),
+        "Ein kurzer Text fuer die Synthese.",
+        "Kapitel Eins",
+        output_dir,
+        "wav",
+        tmp_path / "work",
+    )
+
+    assert read_tags(output_dir / result["name"]) == {}
+
+
+@pytest.mark.skipif(SKIP_ROUNDTRIP, reason="FFmpeg und FFprobe werden für die Rundlauf-Tests benötigt")
+def test_fehlt_der_anzeigename_oder_der_titel_wird_der_ersatz_benutzt(tmp_path):
+    # Ein Profil ohne Anzeigename: der Stimm-Slug tritt an seine Stelle.
+    output_dir = tmp_path / "output"
+
+    result = synthesize_file(
+        FakeSynthesizer(),
+        create_voice(tmp_path),
+        "Ein kurzer Text fuer die Synthese.",
+        "Kapitel Eins",
+        output_dir,
+        "mp3",
+        tmp_path / "work",
+    )
+
+    tags = read_tags(output_dir / result["name"])
+    assert tags["artist"] == "test_voice"
+    assert tags["title"] == "Kapitel Eins"

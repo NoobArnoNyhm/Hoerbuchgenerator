@@ -43,6 +43,9 @@ docker compose -f Testumgbung/compose.test.yaml run --rm --entrypoint bash test
 
 ## Verifizierter Lauf
 
+Am 2026-12-03 wurde das Image erneut gebaut und die komplette Testsuite im
+Container ausgefuehrt: **221 bestanden**, mit 193 Deprecation-Warnungen.
+
 Am 2026-11-07 wurde das Image gebaut und die komplette Testsuite im Container
 ausgefuehrt: **53 bestanden**. Der FFmpeg-/FFprobe-Integrationstest lief dabei
 mit. Es gab eine nicht blockierende Starlette-Deprecation-Warnung.

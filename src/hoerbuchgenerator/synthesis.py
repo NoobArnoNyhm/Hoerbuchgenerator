@@ -18,6 +18,7 @@ from uuid import uuid4
 import numpy as np
 
 from hoerbuchgenerator.audio_ffmpeg import normalize_audio
+from hoerbuchgenerator.audio_id3 import build_tag_arguments, build_tags
 from hoerbuchgenerator.audio_types import AudioError, TARGET_SAMPLE_RATE
 from hoerbuchgenerator.naming import make_slug
 from hoerbuchgenerator.output_catalog import OutputError
@@ -111,15 +112,30 @@ def _write_pcm(path: Path, samples: np.ndarray, sample_rate: int) -> None:
         target.writeframes(pcm.tobytes())
 
 
-def _convert_mp3(source: Path, destination: Path) -> None:
-    """WAV nach MP3 konvertieren; ffmpeg wird mit festen, ruhigen Optionen aufgerufen."""
+def _convert_mp3(source: Path, destination: Path, tags: dict[str, str] | None = None) -> None:
+    """WAV nach MP3 konvertieren; ffmpeg wird mit festen, ruhigen Optionen aufgerufen.
+
+    Mit Tags werden die fünf Felder als ID3v2-Header geschrieben. Ohne Tags bleibt der
+    Aufruf unverändert. Die Ausgabeoptionen stehen nach dem Eingabepuffer und vor dem
+    Ausgabepfad, weil sie nur die geschriebene Datei betreffen.
+    """
+    purpose = "MP3-Konvertierung mit ID3-Tag" if tags else "MP3-Konvertierung"
+    command = [
+        "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+        "-i", str(source), "-map", "0:a:0", "-vn",
+    ]
+    if tags:
+        # -map_metadata -1 verhindert, dass etwas aus einer Eingabedatei übernommen wird:
+        # es landen nur die definierten Felder in der Datei.
+        command.extend(["-map_metadata", "-1", "-id3v2_version", "3"])
+        # Der Schlüssel und die Zuweisung sind jeweils ein eigenes Argument; die Zuweisung
+        # bleibt ein Argument, damit ein Wert mit führender Bindestrich nicht als Option
+        # gelesen wird.
+        command.extend(build_tag_arguments(tags))
+    command.extend(["-codec:a", "libmp3lame", "-q:a", "3", str(destination)])
     try:
         converted = subprocess.run(
-            [
-                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-                "-i", str(source), "-map", "0:a:0", "-vn",
-                "-codec:a", "libmp3lame", "-q:a", "3", str(destination),
-            ],
+            command,
             check=False,
             # Der Rückgabewert wird selbst geprüft, damit die Fehlermeldung aus diesem
             # Modul stammt und nicht aus einem allgemeinen subprocess-Fehler.
@@ -127,9 +143,9 @@ def _convert_mp3(source: Path, destination: Path) -> None:
             timeout=300,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise SynthesisError("MP3-Konvertierung fehlgeschlagen") from error
+        raise SynthesisError(f"{purpose} fehlgeschlagen") from error
     if converted.returncode != 0:
-        raise SynthesisError("MP3-Konvertierung fehlgeschlagen")
+        raise SynthesisError(f"{purpose} fehlgeschlagen")
 
 
 def _normalize_loudness(path: Path) -> None:
@@ -216,6 +232,8 @@ def synthesize_file(
         raise SynthesisError("Stimmenprofil oder Sprachmetadaten sind unlesbar") from error
     if not isinstance(profile_language, str):
         raise SynthesisError("Stimmenprofil enthaelt keine gueltige Sprache")
+    # Der Anzeigename der Stimme wird der Interpret; fehlt er, gilt der Stimm-Slug.
+    profile_name = metadata.get("name")
     try:
         # Die Profilsprache ist der Standard; eine ausdrücklich gewählte Sprache gewinnt.
         language_name = QWEN_LANGUAGES[(language or profile_language).lower()]
@@ -285,7 +303,15 @@ def synthesize_file(
                 raise SynthesisError("Zusammengefuehrte WAV-Datei ist ungueltig")
 
         if output_format == "mp3":
-            _convert_mp3(temporary_output, temporary_mp3)
+            # Die Tags werden beim Schreiben gesetzt, damit die veröffentlichte Datei
+            # vollständig ankommt; eine nachträgliche Änderung an ihr gibt es nicht.
+            tags = build_tags(
+                title=output_name,
+                artist=profile_name,
+                title_fallback=output_path.stem,
+                artist_fallback=voice_dir.name,
+            )
+            _convert_mp3(temporary_output, temporary_mp3, tags)
             try:
                 # Gegenprobe: die MP3 muss decodierbar sein, sonst wäre die abgelegte Datei nutzlos.
                 normalize_audio(temporary_mp3, work_dir / "verify-mp3.wav")

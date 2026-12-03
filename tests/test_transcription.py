@@ -7,8 +7,13 @@ import gradio as gr
 import pytest
 
 from hoerbuchgenerator.main import create_app
+from hoerbuchgenerator.ui_translations import GRADIO_I18N
 from hoerbuchgenerator.worker import VoiceWorkerCancelled
 from hoerbuchgenerator.voice_reference import VoiceTranscriptionError
+
+
+def translated(key):
+    return str(GRADIO_I18N(key))
 
 
 def ui_callback(ui, name):
@@ -60,13 +65,14 @@ def test_gradio_transcription_returns_full_result_and_cleans_work(
 
     submitted, refreshed = asyncio.run(submit_and_wait())
 
-    assert submitted[1] == "Transkriptionsauftrag angenommen."
+    assert str(submitted[1]) == translated("transcription.accepted")
     assert submitted[2] == ""
-    assert submitted[3] == gr.update(value="Transkribieren", interactive=False)
+    assert str(submitted[3]["value"]) == translated("button.transcribe")
+    assert submitted[3]["interactive"] is False
     assert service.calls == [
         (b"encoded audio", tmp_path / "work" / submitted[0])
     ]
-    assert refreshed[11] == "Transkription abgeschlossen (Sprache: `de`)."
+    assert refreshed[11] == translated("status.transcription_language") + "`de`"
     assert refreshed[12] == "Das vollstaendige Transkript."
     assert refreshed[13]["interactive"] is True
     assert app.state.jobs._active_id is None
@@ -82,28 +88,23 @@ def test_gradio_transcription_requires_an_upload_without_reserving_a_job(tmp_pat
         ui_callback(ui, "submit_transcription_ui")(None)
     )
 
-    assert submitted == (
-        "",
-        "Bitte zuerst eine WAV- oder MP3-Datei hochladen.",
-        gr.skip(),
-        gr.skip(),
-        gr.skip(),
-        gr.skip(),
-    )
+    assert submitted[0] == ""
+    assert str(submitted[1]) == translated("transcription.upload_missing")
+    assert submitted[2:] == (gr.skip(),) * 4
     assert app.state.jobs._active_id is None
 
 
 @pytest.mark.parametrize(
-    ("filename", "content", "message"),
+    ("filename", "content", "error_key"),
     [
-        ("recording.txt", b"audio", "Erlaubt sind nur WAV- und MP3-Dateien."),
-        ("recording.wav", b"", "Die Audiodatei ist leer."),
+        ("recording.txt", b"audio", "error.unsupported_audio_format"),
+        ("recording.wav", b"", "error.empty_audio"),
     ],
 )
 def test_transcription_rejects_invalid_uploads_and_releases_slot(
     filename,
     content,
-    message,
+    error_key,
     tmp_path,
 ):
     service = FakeTranscriptionService()
@@ -117,7 +118,7 @@ def test_transcription_rejects_invalid_uploads_and_releases_slot(
     )
 
     assert submitted[0] == ""
-    assert submitted[1] == f"Transkription konnte nicht gestartet werden: {message}"
+    assert str(submitted[1]) == translated(error_key)
     assert app.state.jobs._active_id is None
     assert not (tmp_path / "work").exists() or list((tmp_path / "work").iterdir()) == []
     assert service.calls == []
@@ -141,10 +142,7 @@ def test_transcription_enforces_upload_limit_before_worker_execution(
         ui_callback(ui, "submit_transcription_ui")(str(audio_path))
     )
 
-    assert submitted[1] == (
-        "Transkription konnte nicht gestartet werden: "
-        "Die Audiodatei ueberschreitet das Uploadlimit."
-    )
+    assert str(submitted[1]) == translated("error.upload_too_large")
     assert app.state.jobs._active_id is None
     assert list((tmp_path / "work").iterdir()) == []
     assert service.calls == []
@@ -174,8 +172,10 @@ def test_transcription_failure_is_reported_without_a_success_result(tmp_path):
 
     submitted, refreshed = asyncio.run(submit_and_wait())
 
-    assert submitted[1] == "Transkriptionsauftrag angenommen."
-    assert "Kein verwertbarer Sprachabschnitt" in refreshed[11]
+    assert str(submitted[1]) == translated("transcription.accepted")
+    assert refreshed[11] == (
+        translated("status.transcription_failed") + "Kein verwertbarer Sprachabschnitt"
+    )
     assert refreshed[12] == ""
     assert app.state.jobs._active_id is None
     assert list((tmp_path / "work").iterdir()) == []
