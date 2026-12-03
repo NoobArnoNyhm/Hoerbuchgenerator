@@ -134,6 +134,8 @@ TRANSLATIONS = {
         "error.unknown": "Unbekannter Fehler",
         # Diese Gruppe ist der Auftragstand. Die Texte sind Anfänge, weil Zahlen, Namen und
         # Fehlerwerte erst zur Laufzeit dazukommen.
+        "status.service_ready": "Status geladen",
+        "status.worker_ready": "Bereit · Modelle",
         "status.voice_catalog_invalid": "Stimmenprofil ist ungueltig: ",
         "status.voice_created": "Stimme erstellt: ",
         "status.voice_failed": "Fehler bei der Stimmerstellung: ",
@@ -284,6 +286,8 @@ TRANSLATIONS = {
         "error.output_invalid_target": "Invalid output target.",
         "error.output_io_failed": "The audiobook library could not be processed.",
         "error.unknown": "Unknown error",
+        "status.service_ready": "Status geladen",
+        "status.worker_ready": "Bereit · Modelle",
         "status.voice_catalog_invalid": "Invalid voice profile: ",
         "status.voice_created": "Voice created: ",
         "status.voice_failed": "Voice creation failed: ",
