@@ -97,7 +97,7 @@ function createLibrary(libraryRoot) {
         const remove = document.createElement("button");
         remove.className = "output-button output-remove";
         remove.type = "button";
-        remove.addEventListener("click", () => openDeleteDialog(file));
+        remove.addEventListener("click", () => openDeleteDialog(rows.get(row)));
 
         row.append(name, player, download, remove);
         rows.set(row, file);
@@ -122,11 +122,18 @@ function createLibrary(libraryRoot) {
     }
 
     function reconcile(files) {
-        const retained = new Set(files.map((file) => file.name));
+        const retained = new Map(files.map((file) => [file.name, file]));
         for (const [row, file] of rows) {
             if (!retained.has(file.name)) {
                 rows.delete(row);
                 row.remove();
+            } else {
+                const current = retained.get(file.name);
+                rows.set(row, current);
+                if (current.url !== file.url) {
+                    row.querySelector("audio").src = current.url;
+                    row.querySelector(".output-download").href = current.url;
+                }
             }
         }
         const existing = new Set(Array.from(rows.values(), (file) => file.name));
@@ -200,7 +207,7 @@ function createLibrary(libraryRoot) {
         try {
             await request(file.url, {
                 method: "DELETE",
-                headers: { "If-Match": `"${file.etag}"` },
+                headers: { "If-Match": `"${file.version}"` },
             });
             dialog.close();
             await refresh();

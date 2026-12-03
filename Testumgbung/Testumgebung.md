@@ -143,6 +143,11 @@ Die vollstaendige Suite wurde in diesem Schritt nicht erneut ausgefuehrt.
 
 ## Aufbau
 
+Beim Loeschen verwendet das Frontend den `version`-Wert aus der Bestandsliste
+als in Anfuehrungszeichen gesetzten `If-Match`-Header. Ein erneutes Laden
+aktualisiert die Versionsdaten vorhandener Zeilen; eine erst nach dem Oeffnen
+des Loeschdialogs geaenderte Datei bleibt durch HTTP 412 geschuetzt.
+
 - `Dockerfile.test`: Python-/FFmpeg-Image und Installation des Projekts samt
   Entwicklungsabhaengigkeiten.
 - `compose.test.yaml`: schreibbarer Projekt-Bind-Mount nach `/workspace`,
