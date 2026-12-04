@@ -86,6 +86,11 @@ Afterwards **Existing voices** shows the profile and **Example audio** is played
 6. Select the **Output format**: `mp3` or `wav`.
 7. Click **Synthesize text**.
 
+Optionally set **Temperature (optional)** and **Top-p value (optional)**.
+Temperature must be a finite number greater than 0; top-p must be between 0 and
+1 inclusive. Use a decimal point, for example 0.8. Empty fields use the model
+defaults. These values affect randomness but do not guarantee a consistent voice.
+
 What the application does:
 
 - The text is split into chunks of at most 600 characters.

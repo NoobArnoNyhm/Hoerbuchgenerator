@@ -383,7 +383,23 @@ def test_gradio_separates_synthesis_views_and_shares_top_status(tmp_path):
         str(translated("synthesis.voice.label")),
         str(translated("synthesis.language.label")),
         str(translated("synthesis.format.label")),
+        str(translated("synthesis.temperature.label")),
+        str(translated("synthesis.top_p.label")),
     } <= synthesis_labels
+    sampling_fields = [
+        components[component_id]
+        for component_id in synthesis_tab_ids
+        if str(components[component_id]["props"].get("label")) in {
+            str(translated("synthesis.temperature.label")),
+            str(translated("synthesis.top_p.label")),
+        }
+    ]
+    assert len(sampling_fields) == 2
+    assert all(field["type"] == "textbox" and field["props"]["value"] == "" for field in sampling_fields)
+    assert any(
+        all(field["id"] in dependency["inputs"] for field in sampling_fields)
+        for dependency in config["dependencies"]
+    )
     assert {
         str(translated("transcription.audio.label")),
         str(translated("transcription.result.label")),
@@ -682,6 +698,49 @@ def test_gradio_synthesis_preserves_uploaded_file_order_and_content(tmp_path):
         "language": "de",
         "output_format": "wav",
     }
+
+
+@pytest.mark.parametrize(("temperature", "top_p", "expected"), [
+    ("", " ", {}),
+    ("0.7", "", {"temperature": 0.7}),
+    ("", "0", {"top_p": 0.0}),
+    ("0.7", "1", {"temperature": 0.7, "top_p": 1.0}),
+])
+def test_gradio_synthesis_passes_only_supplied_sampling(tmp_path, temperature, top_p, expected):
+    captured = []
+
+    async def accept_synthesis(*args, **kwargs):
+        captured.append(kwargs)
+        return {"id": "job-123"}
+
+    callbacks = create_ui_callbacks(
+        FastAPI(), tmp_path, None, accept_synthesis, lambda: True,
+    )
+    submitted = asyncio.run(callbacks[1](
+        "A sentence.", "Chapter", None, "voice", "de", "wav", temperature, top_p,
+    ))
+    assert submitted[0] == "job-123"
+    assert captured == [expected]
+
+
+@pytest.mark.parametrize(("temperature", "top_p", "code"), [
+    ("0", "", "invalid_temperature"),
+    ("", "NaN", "invalid_top_p"),
+])
+def test_gradio_synthesis_reports_invalid_sampling_before_reading_files(
+    tmp_path, temperature, top_p, code,
+):
+    async def unused_synthesis(*args, **kwargs):
+        raise AssertionError("Invalid input must not start a job")
+
+    callbacks = create_ui_callbacks(
+        FastAPI(), tmp_path, None, unused_synthesis, lambda: True,
+    )
+    submitted = asyncio.run(callbacks[1](
+        "", "", [str(tmp_path / "missing.txt")], "voice", "de", "wav", temperature, top_p,
+    ))
+    assert submitted[0] == ""
+    assert normalize_i18n(submitted[1]) == translated(f"error.{code}")
 
 
 def test_gradio_refresh_reports_invalid_voice_profiles(tmp_path):

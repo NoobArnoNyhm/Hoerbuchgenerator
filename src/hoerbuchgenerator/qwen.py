@@ -194,7 +194,15 @@ class QwenTTSAdapter:
         except (ImportError, RuntimeError, TypeError) as error:
             raise QwenError("Qwen-Prompt konnte nicht fuer das Modell wiederhergestellt werden") from error
 
-    def synthesize(self, text: str, language: str, prompt: VoicePrompt):
+    def synthesize(
+        self,
+        text: str,
+        language: str,
+        prompt: VoicePrompt,
+        *,
+        temperature: float | None = None,
+        top_p: float | None = None,
+    ):
         """Einen Textabschnitt mit dem Stimmprofil in Audio umwandeln.
 
         Rückgabe ist `(audio, sample_rate)`. Vorher wird geprüft, dass das Ergebnis
@@ -210,6 +218,11 @@ class QwenTTSAdapter:
                 text=text,
                 language=language,
                 voice_clone_prompt=[prompt],
+                **{
+                    key: value
+                    for key, value in (("temperature", temperature), ("top_p", top_p))
+                    if value is not None
+                },
             )
         except Exception as error:
             raise QwenError("Qwen-Sprachsynthese fehlgeschlagen") from error

@@ -87,6 +87,12 @@ Danach zeigt **Vorhandene Stimmen** das Profil; das **Beispielaudio** wird abges
 6. **Ausgabeformat** wählen: `mp3` oder `wav`.
 7. **Text synthetisieren** klicken.
 
+Optional können **Temperatur (optional)** und **Top-p-Wert (optional)** gesetzt
+werden. Die Temperatur muss eine endliche Zahl größer als 0 sein; Top-p muss
+zwischen 0 und 1 einschließlich liegen. Dezimalzahlen mit Punkt eingeben, etwa
+0.8. Leere Felder verwenden die Modellstandards. Die Werte beeinflussen die
+Zufälligkeit, garantieren aber keine gleichbleibende Stimme.
+
 Was die Anwendung macht:
 
 - Der Text wird in Abschnitte von höchstens 600 Zeichen geteilt.

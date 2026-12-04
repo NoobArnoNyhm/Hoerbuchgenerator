@@ -16,6 +16,7 @@ from hoerbuchgenerator.document_extraction import (
 )
 from hoerbuchgenerator.jobs import JobSlotBusy
 from hoerbuchgenerator.naming import make_slug
+from hoerbuchgenerator.sampling import validate_sampling_parameters
 from hoerbuchgenerator.synthesis import (
     MAX_TEXT_BYTES,
     MAX_SYNTHESIS_FILES,
@@ -51,7 +52,11 @@ def create_synthesis_job_handler(
         voice: str,
         language: str | None,
         output_format: str,
+        *,
+        temperature: str | float | None = None,
+        top_p: str | float | None = None,
     ) -> dict[str, str]:
+        sampling = validate_sampling_parameters(temperature, top_p)
         if not voice_service_available() or app.state.voice_worker is None:
             raise HTTPException(
                 status_code=503,
@@ -253,6 +258,7 @@ def create_synthesis_job_handler(
                             cancel_check=cancel_event.is_set,
                             progress=report_progress,
                             publish=app.state.outputs.publish,
+                            **sampling,
                         )
                         outputs.append({"state": "completed", **result})
                     except SynthesisError as error:

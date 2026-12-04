@@ -12,6 +12,7 @@ from hoerbuchgenerator.document_extraction import (
     SUPPORTED_SYNTHESIS_INPUTS,
     SynthesisInput,
 )
+from hoerbuchgenerator.sampling import validate_sampling_parameters
 from hoerbuchgenerator.synthesis import MAX_SYNTHESIS_FILES, MAX_TEXT_BYTES
 from hoerbuchgenerator.ui_status import create_status_callbacks
 from hoerbuchgenerator.ui_translation_keys import UI_TRANSLATION_KEYS
@@ -87,7 +88,14 @@ def create_ui_callbacks(
         voice: str | None,
         language: str | None,
         output_format: str,
+        temperature: str | None = None,
+        top_p: str | None = None,
     ):
+        try:
+            sampling = validate_sampling_parameters(temperature, top_p)
+        except HTTPException as error:
+            message = _localized_http_error(error, "synthesis.start_failed")
+            return "", message, gr.skip(), gr.skip(), gr.skip()
         items: list[SynthesisInput] = []
         if text and text.strip():
             if not output_name or not output_name.strip():
@@ -185,6 +193,7 @@ def create_ui_callbacks(
                 voice,
                 selected_language,
                 output_format,
+                **sampling,
             )
         except HTTPException as error:
             message = _localized_http_error(error, "synthesis.start_failed")

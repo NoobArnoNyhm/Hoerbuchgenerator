@@ -105,5 +105,23 @@ def test_qwen_prompt_is_created_persisted_reloaded_and_reused(tmp_path):
 
     assert model.prompt_calls[0]["x_vector_only_mode"] is False
     assert model.synthesis_calls[0]["voice_clone_prompt"][0].ref_text == "Guten Morgen."
+    assert "temperature" not in model.synthesis_calls[0]
+    assert "top_p" not in model.synthesis_calls[0]
     np.testing.assert_array_equal(audio, np.ones(100, dtype=np.float32))
     assert sample_rate == 24_000
+
+
+@pytest.mark.parametrize("sampling", [
+    {"temperature": 0.8},
+    {"top_p": 0.0},
+    {"temperature": 1.5, "top_p": 1.0},
+])
+def test_qwen_passes_only_selected_sampling_parameters(sampling):
+    model = FakeQwenModel()
+    adapter = QwenTTSAdapter(model)
+    prompt = adapter.create_voice_prompt(Path("reference.wav"), "Guten Morgen.")
+
+    adapter.synthesize("Hallo Welt.", "German", prompt, **sampling)
+
+    call = model.synthesis_calls[0]
+    assert {key: call[key] for key in ("temperature", "top_p") if key in call} == sampling

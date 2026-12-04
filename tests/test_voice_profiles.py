@@ -76,6 +76,21 @@ def create_service(qwen):
     )
 
 
+def test_synthesis_passes_sampling_to_qwen(tmp_path):
+    class SamplingQwen(FakeQwen):
+        def synthesize(self, text, language, prompt, **sampling):
+            assert sampling == {"temperature": 0.8, "top_p": 0.0}
+            return super().synthesize(text, language, prompt)
+
+    prompt = tmp_path / "prompt"
+    prompt.write_text("prompt")
+    audio, sample_rate = create_service(SamplingQwen()).synthesize(
+        "Text.", "German", prompt, temperature=0.8, top_p=0.0,
+    )
+    assert len(audio) > 0
+    assert sample_rate == 24_000
+
+
 def test_voice_profile_publishes_all_validated_files_atomically(tmp_path):
     qwen = FakeQwen()
     service = create_service(qwen)

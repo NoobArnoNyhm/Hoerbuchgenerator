@@ -20,6 +20,8 @@ class WorkerSynthesizer:
         text: str,
         language: str,
         destination: Path,
+        temperature: float | None = None,
+        top_p: float | None = None,
     ) -> None:
         future: Future = asyncio.run_coroutine_threadsafe(
             self._worker.execute(
@@ -29,6 +31,11 @@ class WorkerSynthesizer:
                     "text": text,
                     "language": language,
                     "destination": str(destination),
+                    **{
+                        key: value
+                        for key, value in (("temperature", temperature), ("top_p", top_p))
+                        if value is not None
+                    },
                 },
                 self._cancel_event,
             ),

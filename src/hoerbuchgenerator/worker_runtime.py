@@ -94,6 +94,7 @@ def _run_voice_worker(connection: Connection, settings: dict[str, str]) -> None:
                     command["text"],
                     command["language"],
                     Path(command["voice_dir"]) / "voice-prompt.npz",
+                    **{key: command[key] for key in ("temperature", "top_p") if key in command},
                 )
                 from hoerbuchgenerator.synthesis import _write_pcm
 

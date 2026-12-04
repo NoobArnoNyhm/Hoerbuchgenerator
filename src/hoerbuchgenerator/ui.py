@@ -133,6 +133,17 @@ def create_ui(
                         choices=["mp3", "wav"],
                         value="mp3",
                     )
+                with gr.Row():
+                    synthesis_temperature = gr.Textbox(
+                        label=word("synthesis.temperature.label"),
+                        info=word("synthesis.temperature.info"),
+                        value="",
+                    )
+                    synthesis_top_p = gr.Textbox(
+                        label=word("synthesis.top_p.label"),
+                        info=word("synthesis.top_p.info"),
+                        value="",
+                    )
                 synthesis_button = gr.Button(
                     word("button.synthesis"),
                     variant="primary",
@@ -232,6 +243,8 @@ def create_ui(
                 synthesis_voice,
                 synthesis_language,
                 synthesis_format,
+                synthesis_temperature,
+                synthesis_top_p,
             ],
             outputs=[
                 job_id,

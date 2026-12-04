@@ -4,10 +4,13 @@ import threading
 import time
 import wave
 
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from hoerbuchgenerator import synthesis_jobs
 from hoerbuchgenerator.main import create_app
+from hoerbuchgenerator.sampling import validate_sampling_parameters
 from hoerbuchgenerator.synthesis_jobs import _estimate_remaining_seconds
 from hoerbuchgenerator.worker import VoiceWorkerCancelled, VoiceWorkerCommandError
 from document_fixtures import make_epub_bytes, make_pdf_bytes
@@ -17,9 +20,11 @@ class FakeSynthesisWorker:
     def __init__(self):
         self.ready = True
         self.texts = []
+        self.commands = []
 
     async def execute(self, command, cancel_event):
         self.texts.append(command["text"])
+        self.commands.append(command.copy())
         if command["text"].startswith("FAIL"):
             raise VoiceWorkerCommandError("synthetic chunk failure")
         with wave.open(command["destination"], "wb") as audio:
@@ -61,6 +66,96 @@ def wait_for_job(client, job_id):
             return job
         time.sleep(0.01)
     raise AssertionError("Synthesis job did not finish")
+
+
+@pytest.mark.parametrize(
+    ("temperature", "top_p", "expected"),
+    [
+        (None, None, {}),
+        (" ", "", {}),
+        ("1.5", None, {"temperature": 1.5}),
+        (None, "0", {"top_p": 0.0}),
+        ("0.1", "1", {"temperature": 0.1, "top_p": 1.0}),
+    ],
+)
+def test_sampling_validation_accepts_optional_values(temperature, top_p, expected):
+    assert validate_sampling_parameters(temperature, top_p) == expected
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("temperature", "0"),
+        ("temperature", "-0.1"),
+        ("temperature", "NaN"),
+        ("temperature", "Infinity"),
+        ("temperature", "text"),
+        ("top_p", "-0.01"),
+        ("top_p", "1.01"),
+        ("top_p", "NaN"),
+        ("top_p", "-Infinity"),
+        ("top_p", "0,5"),
+    ],
+)
+def test_sampling_validation_rejects_invalid_values(field, value):
+    with pytest.raises(HTTPException) as error:
+        validate_sampling_parameters(**{field: value})
+    assert error.value.status_code == 422
+    assert error.value.detail["code"] == f"invalid_{field}"
+
+
+@pytest.mark.parametrize("endpoint", ["text", "files"])
+@pytest.mark.parametrize(("field", "value"), [
+    ("temperature", "0"), ("temperature", "invalid"),
+    ("top_p", "1.1"), ("top_p", "NaN"),
+])
+def test_synthesis_api_rejects_sampling_before_starting_job(tmp_path, endpoint, field, value):
+    with create_client(tmp_path) as client:
+        data = {"voice": "test_voice", "format": "wav", field: value}
+        if endpoint == "text":
+            data.update(text="A sentence.", name="Chapter")
+            response = client.post("/api/v1/synthesis/text", data=data)
+        else:
+            response = client.post(
+                "/api/v1/synthesis/files",
+                data=data,
+                files=[("files", ("chapter.txt", b"A sentence.", "text/plain"))],
+            )
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == f"invalid_{field}"
+        assert client.get("/api/v1/status").json()["active_job"] is None
+        assert client.app.state.voice_worker.commands == []
+
+
+@pytest.mark.parametrize(("endpoint", "sampling"), [
+    ("text", {}),
+    ("text", {"temperature": "0.8"}),
+    ("text", {"top_p": "0"}),
+    ("files", {"temperature": "0.7", "top_p": "0"}),
+])
+def test_synthesis_api_passes_sampling_to_every_chunk(tmp_path, endpoint, sampling):
+    with create_client(tmp_path) as client:
+        data = {"voice": "test_voice", "format": "wav", **sampling}
+        if endpoint == "text":
+            data.update(text="First sentence. Second sentence.", name="Chapter")
+            response = client.post("/api/v1/synthesis/text", data=data)
+        else:
+            response = client.post(
+                "/api/v1/synthesis/files",
+                data=data,
+                files=[
+                    ("files", ("first.txt", b"First sentence. Second sentence.", "text/plain")),
+                    ("files", ("second.txt", b"Third sentence.", "text/plain")),
+                ],
+            )
+        assert response.status_code == 202
+        job = wait_for_job(client, response.json()["id"])
+        assert job["state"] == "completed", job
+        commands = client.app.state.voice_worker.commands
+        assert len(commands) == (3 if endpoint == "files" else 2)
+        expected = {key: float(value) for key, value in sampling.items()}
+        for command in commands:
+            assert {key: command[key] for key in ("temperature", "top_p") if key in command} == expected
 
 
 def test_text_api_synthesizes_and_downloads_result(tmp_path):

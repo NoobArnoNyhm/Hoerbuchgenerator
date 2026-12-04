@@ -42,12 +42,13 @@ class FakeModelService:
         assert work_dir.name == "work"
         return SimpleNamespace(text="Ein vollstaendiger Satz.", language="de")
 
-    def synthesize(self, text, language, prompt_path):
+    def synthesize(self, text, language, prompt_path, **sampling):
         import numpy as np
 
         assert text == "Ein Test."
         assert language == "de"
         assert prompt_path.name == "voice-prompt.npz"
+        assert sampling == {"temperature": 0.8, "top_p": 0.0}
         return np.zeros(240, dtype=np.float32), 24_000
 
 
@@ -108,6 +109,8 @@ def test_spawned_model_runtime_dispatches_commands_and_survives_command_error(tm
                     "language": "de",
                     "voice_dir": str(tmp_path / "voices" / "test_voice"),
                     "destination": str(destination),
+                    "temperature": 0.8,
+                    "top_p": 0.0,
                 },
                 Event(),
             )

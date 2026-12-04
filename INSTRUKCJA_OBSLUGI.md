@@ -85,6 +85,12 @@ Potem `Istniejące głosy` pokazuje profil; `Audio przykładowe` jest odtwarzane
 6. Wybrać `Format wyjściowy`: `mp3` albo `wav`.
 7. Kliknąć `Syntetyzuj tekst`.
 
+Opcjonalnie można ustawić `Temperatura (opcjonalnie)` i
+`Wartość top-p (opcjonalnie)`. Temperatura musi być skończoną liczbą większą od 0, a top-p
+musi mieścić się w zakresie od 0 do 1 włącznie. Należy użyć kropki dziesiętnej,
+na przykład 0.8. Puste pola oznaczają ustawienia modelu. Wartości wpływają na
+losowość, ale nie gwarantują stałego głosu.
+
 Co aplikacja robi:
 
 - Tekst jest dzielony na odcinki o najwyżej 600 znakach.

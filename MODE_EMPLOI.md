@@ -89,6 +89,12 @@ Ensuite `Voix existantes` montre le profil ; `Audio d'exemple` est lu.
 6. Choisir `Format de sortie` : `mp3` ou `wav`.
 7. Cliquer sur `Synthétiser le texte`.
 
+Il est possible de régler `Température (facultatif)` et
+`Valeur top-p (facultatif)`. La température doit être un nombre fini supérieur à 0 ; top-p
+doit être compris entre 0 et 1 inclus. Utiliser un point décimal, par exemple
+0.8. Les champs vides utilisent les valeurs du modèle. Ces réglages influencent
+le hasard, mais ne garantissent pas une voix constante.
+
 Ce que fait l'application :
 
 - Le texte est coupé en sections de 600 caractères au plus.

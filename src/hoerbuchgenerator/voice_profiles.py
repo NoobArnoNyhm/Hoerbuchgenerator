@@ -85,11 +85,19 @@ class VoiceProfileService:
         text: str,
         language: str,
         prompt_path: Path,
+        *,
+        temperature: float | None = None,
+        top_p: float | None = None,
     ) -> tuple[np.ndarray, int]:
         """Mit einem gespeicherten Stimmprofil sprechen."""
         try:
             prompt = self._qwen.load_voice_prompt(prompt_path)
-            return self._qwen.synthesize(text, language, prompt)
+            sampling = {
+                key: value
+                for key, value in (("temperature", temperature), ("top_p", top_p))
+                if value is not None
+            }
+            return self._qwen.synthesize(text, language, prompt, **sampling)
         except QwenError as error:
             raise VoiceProfileError(str(error)) from error
 

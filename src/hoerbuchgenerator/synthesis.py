@@ -199,6 +199,8 @@ def synthesize_file(
     work_dir: Path,
     *,
     language: str | None = None,
+    temperature: float | None = None,
+    top_p: float | None = None,
     cancel_check: Callable[[], bool] = lambda: False,
     progress: Callable[[int], None] = lambda completed: None,
     max_chars: int = 600,
@@ -243,6 +245,11 @@ def synthesize_file(
         raise SynthesisError("Stimmenprofil enthaelt kein Qwen-Prompt")
 
     chunks = _chunks_with_pauses(text, max_chars)
+    sampling = {
+        key: value
+        for key, value in (("temperature", temperature), ("top_p", top_p))
+        if value is not None
+    }
     extension = "wav" if output_format == "wav" else "mp3"
     output_path = output_dir / f"{output_slug}.{extension}"
     if output_path.exists():
@@ -269,6 +276,7 @@ def synthesize_file(
                     text=chunk,
                     language=language_name,
                     destination=chunk_path,
+                    **sampling,
                 )
                 normalized = work_dir / f"normalized-{index:05d}.wav"
                 try:

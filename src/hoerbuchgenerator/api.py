@@ -164,6 +164,8 @@ def register_api_routes(
         voice: str = Form(...),
         language: str | None = Form(default=None),
         output_format: str = Form(default="mp3", alias="format"),
+        temperature: str | None = Form(default=None, description="Optional finite number greater than 0."),
+        top_p: str | None = Form(default=None, description="Optional finite number from 0 to 1 inclusive."),
     ) -> JSONResponse:
         """Text direkt aus dem Formularwort synthetisieren.
 
@@ -192,6 +194,7 @@ def register_api_routes(
             voice,
             language,
             output_format,
+            **{key: value for key, value in (("temperature", temperature), ("top_p", top_p)) if value is not None},
         )
         return JSONResponse(status_code=202, content=accepted)
 
@@ -201,6 +204,8 @@ def register_api_routes(
         voice: str = Form(...),
         language: str | None = Form(default=None),
         output_format: str = Form(default="mp3", alias="format"),
+        temperature: str | None = Form(default=None, description="Optional finite number greater than 0."),
+        top_p: str | None = Form(default=None, description="Optional finite number from 0 to 1 inclusive."),
     ) -> JSONResponse:
         """Mehrere Textdateien annehmen (TXT, PDF, EPUB)."""
         items: list[SynthesisInput] = []
@@ -235,6 +240,7 @@ def register_api_routes(
                 voice,
                 language,
                 output_format,
+                **{key: value for key, value in (("temperature", temperature), ("top_p", top_p)) if value is not None},
             )
         finally:
             for upload in files:

@@ -166,6 +166,20 @@ semantische Kopf-/Fusszeilen und Seitenumbruchmarker werden ausgelassen.
 `voice` ist der Stimmen-Slug; `language` ist optional und akzeptiert einen
 Sprachcode wie `de` oder `en` (standardmaessig die erkannte Stimmensprache).
 `format` ist `wav` oder `mp3` und standardmaessig `mp3`.
+Beide Synthese-Endpunkte akzeptieren optional die Formularfelder `temperature`
+(endliche Zahl größer als `0`) und `top_p` (endliche Zahl von `0` bis `1`,
+einschließlich). Dezimalzahlen verwenden einen Punkt. Fehlende oder leere Felder
+überlassen den jeweiligen Wert dem Modell; ungültige Werte liefern HTTP 422 mit
+einem feldbezogenen Fehlercode. Beispiel:
+
+```powershell
+curl.exe -F "text=Ein kurzer Beispieltext." -F "name=Kapitel Zwei" `
+  -F "voice=meine_stimme" -F "temperature=0.8" -F "top_p=0.9" `
+  http://127.0.0.1:8000/api/v1/synthesis/text
+```
+
+Diese Parameter beeinflussen das Sampling, garantieren aber keine bestimmte
+Stimmkonsistenz. Die Standardwerte können vom verwendeten Modell abhängen.
 Chunks werden sequenziell synthetisiert, mit EBU-R128-Lautheitsnormalisierung
 auf -20 LUFS (True Peak -2 dBTP) und getesteten Pausen zusammengefuegt und erst
 nach Validierung atomar in `data/output/` veroeffentlicht.
