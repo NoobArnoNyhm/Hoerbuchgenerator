@@ -400,6 +400,19 @@ def test_gradio_separates_synthesis_views_and_shares_top_status(tmp_path):
         all(field["id"] in dependency["inputs"] for field in sampling_fields)
         for dependency in config["dependencies"]
     )
+    chunk_fields = [
+        components[component_id]
+        for component_id in synthesis_tab_ids
+        if str(components[component_id]["props"].get("label")) in {
+            str(translated("synthesis.min_chunk.label")),
+            str(translated("synthesis.max_chunk.label")),
+        }
+    ]
+    assert {field["props"]["value"] for field in chunk_fields} == {"400", "600"}
+    assert any(
+        all(field["id"] in dependency["inputs"] for field in chunk_fields)
+        for dependency in config["dependencies"]
+    )
     assert {
         str(translated("transcription.audio.label")),
         str(translated("transcription.result.label")),
@@ -475,6 +488,7 @@ def test_gradio_synthesis_requires_selected_voice(tmp_path):
             None,
             None,
             "wav",
+            None, None, "400", "600",
         )
     )
 
@@ -511,6 +525,7 @@ def test_gradio_synthesis_rejects_text_over_byte_limit(tmp_path):
             "test-voice",
             None,
             "wav",
+            None, None, "400", "600",
         )
     )
 
@@ -545,6 +560,7 @@ def test_gradio_synthesis_rejects_too_many_files_before_reading(tmp_path):
             "test-voice",
             None,
             "wav",
+            None, None, "400", "600",
         )
     )
     message = translated("synthesis.too_many_files") + str(MAX_SYNTHESIS_FILES)
@@ -588,6 +604,7 @@ def test_gradio_synthesis_checks_combined_file_size_before_reading(
             "test-voice",
             None,
             "wav",
+            None, None, "400", "600",
         )
     )
     message = translated("synthesis.upload_too_large")
@@ -618,6 +635,7 @@ def test_gradio_synthesis_reports_unreadable_text_file(tmp_path):
             "test-voice",
             None,
             "wav",
+            None, None, "400", "600",
         )
     )
 
@@ -633,7 +651,7 @@ def test_gradio_synthesis_reports_unreadable_text_file(tmp_path):
 def test_gradio_synthesis_preserves_uploaded_file_order_and_content(tmp_path):
     captured = {}
 
-    async def accept_synthesis(items, voice, language, output_format):
+    async def accept_synthesis(items, voice, language, output_format, **kwargs):
         captured["items"] = [
             (
                 item.name,
@@ -645,6 +663,7 @@ def test_gradio_synthesis_preserves_uploaded_file_order_and_content(tmp_path):
         captured["voice"] = voice
         captured["language"] = language
         captured["output_format"] = output_format
+        captured["chunk_sizes"] = kwargs
         return {"id": "job-123"}
 
     async def unused_upload(*args):
@@ -678,6 +697,7 @@ def test_gradio_synthesis_preserves_uploaded_file_order_and_content(tmp_path):
             "test-voice",
             "de",
             "wav",
+            None, None, "400", "600",
         )
     )
 
@@ -697,6 +717,7 @@ def test_gradio_synthesis_preserves_uploaded_file_order_and_content(tmp_path):
         "voice": "test-voice",
         "language": "de",
         "output_format": "wav",
+        "chunk_sizes": {"min_chunk_chars": "400", "max_chunk_chars": "600"},
     }
 
 
@@ -717,10 +738,48 @@ def test_gradio_synthesis_passes_only_supplied_sampling(tmp_path, temperature, t
         FastAPI(), tmp_path, None, accept_synthesis, lambda: True,
     )
     submitted = asyncio.run(callbacks[1](
-        "A sentence.", "Chapter", None, "voice", "de", "wav", temperature, top_p,
+        "A sentence.", "Chapter", None, "voice", "de", "wav", temperature, top_p, "400", "600",
     ))
     assert submitted[0] == "job-123"
-    assert captured == [expected]
+    assert captured == [{"min_chunk_chars": "400", "max_chunk_chars": "600", **expected}]
+
+
+def test_gradio_synthesis_passes_changed_chunk_sizes(tmp_path):
+    captured = []
+
+    async def accept_synthesis(*args, **kwargs):
+        captured.append(kwargs)
+        return {"id": "job-123"}
+
+    callbacks = create_ui_callbacks(FastAPI(), tmp_path, None, accept_synthesis, lambda: True)
+    submitted = asyncio.run(callbacks[1](
+        "A sentence.", "Chapter", None, "voice", "de", "wav", "", "", "700", "1200",
+    ))
+    assert submitted[0] == "job-123"
+    assert captured == [{"min_chunk_chars": "700", "max_chunk_chars": "1200"}]
+
+
+@pytest.mark.parametrize(("minimum", "maximum", "code"), [
+    ("", "600", "invalid_min_chunk_chars"),
+    ("0", "600", "invalid_min_chunk_chars"),
+    ("2.5", "600", "invalid_min_chunk_chars"),
+    ("400", "-1", "invalid_max_chunk_chars"),
+    ("600", "600", "invalid_chunk_range"),
+    ("700", "600", "invalid_chunk_range"),
+])
+def test_gradio_synthesis_rejects_invalid_chunk_sizes(tmp_path, minimum, maximum, code):
+    async def unused_synthesis(*args, **kwargs):
+        raise AssertionError("Invalid input must not start a job")
+
+    callbacks = create_ui_callbacks(
+        FastAPI(), tmp_path, None, unused_synthesis, lambda: True,
+    )
+    submitted = asyncio.run(callbacks[1](
+        "", "", [str(tmp_path / "missing.txt")], "voice", "de", "wav",
+        None, None, minimum, maximum,
+    ))
+    assert submitted[0] == ""
+    assert normalize_i18n(submitted[1]) == translated(f"error.{code}")
 
 
 @pytest.mark.parametrize(("temperature", "top_p", "code"), [
@@ -737,7 +796,7 @@ def test_gradio_synthesis_reports_invalid_sampling_before_reading_files(
         FastAPI(), tmp_path, None, unused_synthesis, lambda: True,
     )
     submitted = asyncio.run(callbacks[1](
-        "", "", [str(tmp_path / "missing.txt")], "voice", "de", "wav", temperature, top_p,
+        "", "", [str(tmp_path / "missing.txt")], "voice", "de", "wav", temperature, top_p, "400", "600",
     ))
     assert submitted[0] == ""
     assert normalize_i18n(submitted[1]) == translated(f"error.{code}")

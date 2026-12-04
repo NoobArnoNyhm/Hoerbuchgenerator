@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 
+from hoerbuchgenerator.chunk_settings import validate_chunk_sizes
 from hoerbuchgenerator.document_extraction import (
     DocumentExtractionError,
     SUPPORTED_SYNTHESIS_INPUTS,
@@ -53,9 +54,12 @@ def create_synthesis_job_handler(
         language: str | None,
         output_format: str,
         *,
+        min_chunk_chars: str,
+        max_chunk_chars: str,
         temperature: str | float | None = None,
         top_p: str | float | None = None,
     ) -> dict[str, str]:
+        min_chars, max_chars = validate_chunk_sizes(min_chunk_chars, max_chunk_chars)
         sampling = validate_sampling_parameters(temperature, top_p)
         if not voice_service_available() or app.state.voice_worker is None:
             raise HTTPException(
@@ -195,7 +199,7 @@ def create_synthesis_job_handler(
             cancel_event = app.state.jobs.cancel_event(job_id)
             outputs: list[dict[str, Any]] = []
             chunk_counts = [
-                len(_chunks_with_pauses(path.read_text(encoding="utf-8-sig")))
+                len(_chunks_with_pauses(path.read_text(encoding="utf-8-sig"), min_chars, max_chars))
                 for _, path in staged
             ]
             total_chunks = sum(chunk_counts)
@@ -254,6 +258,8 @@ def create_synthesis_job_handler(
                             root / "output",
                             output_format.lower(),
                             work_root,
+                            min_chunk_chars=min_chars,
+                            max_chunk_chars=max_chars,
                             language=language,
                             cancel_check=cancel_event.is_set,
                             progress=report_progress,

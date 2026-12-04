@@ -25,5 +25,7 @@ RUN python -m venv /opt/venv \
         torch==2.6.0 torchaudio==2.6.0 \
     && python -m pip install --no-cache-dir ".[whisper,qwen]"
 
+RUN python -c "from fastapi.testclient import TestClient; from hoerbuchgenerator.main import create_app; response = TestClient(create_app()).get('/api/v1/status'); assert response.status_code == 200, response.text"
+
 EXPOSE 8000
 CMD ["uvicorn", "hoerbuchgenerator.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

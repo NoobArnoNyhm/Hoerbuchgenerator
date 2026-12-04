@@ -12,11 +12,21 @@ from hoerbuchgenerator.synthesis import (
     PAUSE_BETWEEN_CHUNKS_SECONDS,
     PAUSE_BETWEEN_PARAGRAPHS_SECONDS,
     SynthesisError,
-    _chunks_with_pauses,
-    synthesize_file,
+    _chunks_with_pauses as prepare_chunks,
+    synthesize_file as synthesize_file_with_limits,
 )
 
 SKIP_ROUNDTRIP = not shutil.which("ffmpeg") or not shutil.which("ffprobe")
+
+
+def _chunks_with_pauses(text):
+    return prepare_chunks(text, 1, 13)
+
+
+def synthesize_file(*args, **kwargs):
+    return synthesize_file_with_limits(
+        *args, min_chunk_chars=1, max_chunk_chars=13, **kwargs,
+    )
 
 
 class FakeSynthesizer:
@@ -57,6 +67,26 @@ def test_chunks_preserve_sentence_and_paragraph_pause_boundaries():
     assert chunks[2][1] == 0
     assert all("\r" not in text and "\n" not in text for text, _ in chunks)
     assert PAUSE_BETWEEN_CHUNKS_SECONDS < PAUSE_BETWEEN_PARAGRAPHS_SECONDS
+
+
+def test_chunks_do_not_split_abbreviations_or_dates():
+    chunks = _chunks_with_pauses(
+        "Prof. Weber kam am 12. Mai. Er sah z. B. Anna.\n\n"
+        "Am 3. Okt. 2026 ging es weiter."
+    )
+
+    assert chunks == [
+        ("Prof. Weber kam am 12. Mai.", PAUSE_BETWEEN_CHUNKS_SECONDS),
+        ("Er sah z. B. Anna.", PAUSE_BETWEEN_PARAGRAPHS_SECONDS),
+        ("Am 3. Okt. 2026 ging es weiter.", 0.0),
+    ]
+
+
+def test_long_sentence_with_abbreviation_is_not_split():
+    text = "Prof. Weber sagt " + "Wort " * 140 + "am 12. Mai."
+    chunks = _chunks_with_pauses(text)
+
+    assert chunks == [(text, 0.0)]
 
 
 @pytest.mark.parametrize("line_break", ["\n", "\r\n", "\r"])

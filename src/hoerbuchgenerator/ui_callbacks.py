@@ -8,6 +8,7 @@ from typing import Any
 import gradio as gr
 from fastapi import FastAPI, HTTPException
 
+from hoerbuchgenerator.chunk_settings import validate_chunk_sizes
 from hoerbuchgenerator.document_extraction import (
     SUPPORTED_SYNTHESIS_INPUTS,
     SynthesisInput,
@@ -90,8 +91,11 @@ def create_ui_callbacks(
         output_format: str,
         temperature: str | None = None,
         top_p: str | None = None,
+        min_chunk_chars: str | None = None,
+        max_chunk_chars: str | None = None,
     ):
         try:
+            min_chars, max_chars = validate_chunk_sizes(min_chunk_chars, max_chunk_chars)
             sampling = validate_sampling_parameters(temperature, top_p)
         except HTTPException as error:
             message = _localized_http_error(error, "synthesis.start_failed")
@@ -193,6 +197,8 @@ def create_ui_callbacks(
                 voice,
                 selected_language,
                 output_format,
+                min_chunk_chars=str(min_chars),
+                max_chunk_chars=str(max_chars),
                 **sampling,
             )
         except HTTPException as error:

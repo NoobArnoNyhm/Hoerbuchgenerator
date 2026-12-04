@@ -8,37 +8,59 @@ verschlechtern die Aussprache und verlängern die Laufzeit.
 import re
 
 
-def _split_long_segment(segment: str, max_chars: int) -> list[str]:
-    """Zerlegt einen Abschnitt in Stücke bis maximal max_chars Zeichen.
+_ABBREVIATIONS = re.compile(
+    r"(?<!\w)(?:"
+    r"prof|dr|dipl|ing|nr|bzw|ca|vgl|sog|"
+    r"mr|mrs|ms|mme|m|"
+    r"z\s*\.\s*b|d\s*\.\s*h|u\s*\.\s*a|u\s*\.\s*ä|"
+    r"u\s*\.\s*u|i\s*\.\s*d\s*\.\s*r|z\s*\.\s*t"
+    r")\.",
+    re.IGNORECASE,
+)
+_DATE = re.compile(
+    r"(?<!\w)(?:0?[1-9]|[12]\d|3[01])\.\s*"
+    r"(?:"
+    r"(?:januar|februar|märz|april|mai|juni|juli|august|september|"
+    r"oktober|november|dezember)\b|"
+    r"(?:jan|feb|mär|apr|jun|jul|aug|sep|sept|okt|nov|dez)\.\s*\d{4}\b|"
+    r"(?:0?[1-9]|1[0-2])\.\s*\d{4}\b"
+    r")",
+    re.IGNORECASE,
+)
+_INITIALS = re.compile(
+    r"(?<!\w)(?:[A-ZÄÖÜ]\.\s*)+(?=[A-ZÄÖÜ][a-zäöüß]+)",
+)
+_SENTENCE_END = re.compile(
+    r"""[.!?]+["'“”‘’»«›」』）)\]}]*(?=\s|$)|[。！？]["'“”‘’»«›」』）)\]}]*"""
+)
 
-    Einzelne Wörter, die länger als max_chars sind, werden hart nach max_chars
-    Zeichen abgeschnitten. Das ist die einzige Möglichkeit, die Obergrenze
-    einzuhalten, wenn ein Wort nicht weiter teilbar ist.
-    """
-    words = segment.split()
-    pieces: list[str] = []
-    current = ""
 
-    for word in words:
-        if len(word) > max_chars:
-            # Das Wort allein sprengt das Limit: vorheriges Stück sichern, Wort hart teilen.
-            if current:
-                pieces.append(current)
-                current = ""
-            pieces.extend(word[index:index + max_chars] for index in range(0, len(word), max_chars))
-            continue
+def _sentence_ends(text: str) -> list[int]:
+    protected = set()
+    for pattern in (_ABBREVIATIONS, _DATE, _INITIALS):
+        for match in pattern.finditer(text):
+            protected.update(
+                index for index in range(match.start(), match.end()) if text[index] == "."
+            )
 
-        candidate = f"{current} {word}" if current else word
-        if len(candidate) > max_chars:
-            # Grenze erreicht: aktuelles Stück ablegen, Wort beginnt ein neues Stück.
-            pieces.append(current)
-            current = word
-        else:
-            current = candidate
+    return [
+        match.end()
+        for match in _SENTENCE_END.finditer(text)
+        if match.start() not in protected or match.end() == len(text)
+    ]
 
-    if current:
-        pieces.append(current)
-    return pieces
+
+def split_sentences(text: str) -> list[str]:
+    """Erkennt Satzenden, ohne bekannte Abkürzungen oder Daten zu teilen."""
+    sentences = []
+    start = 0
+    for end in _sentence_ends(text):
+        sentences.append(text[start:end].strip())
+        start = end
+    remainder = text[start:].strip()
+    if remainder:
+        sentences.append(remainder)
+    return sentences
 
 
 def split_paragraphs(text: str) -> list[str]:
@@ -66,48 +88,36 @@ def split_paragraphs(text: str) -> list[str]:
     return paragraphs
 
 
-def chunk_text(text: str, max_chars: int = 600, min_chars: int = 5) -> list[str]:
-    """Absätze in sprechbare Chunks aufteilen.
-
-    Reihenfolge: Absatz -> Satz -> Wortstück. Anschließend werden sehr kurze
-    Chunks mit dem Folgechunk verschmolzen, wenn die Kombination noch in
-    max_chars passt.
-    """
-    if max_chars < 1 or min_chars < 0 or min_chars > max_chars:
+def chunk_text(text: str, min_chars: int, max_chars: int) -> list[str]:
+    """Absätze an Satzenden innerhalb oder nach dem gewünschten Bereich teilen."""
+    if min_chars < 1 or min_chars >= max_chars:
         raise ValueError("Ungueltige Chunk-Grenzen")
 
     paragraphs = split_paragraphs(text)
     if not paragraphs:
         raise ValueError("Der Text darf nicht leer sein")
 
-    segments: list[str] = []
-    for paragraph in paragraphs:
-        # Lookbehind trennt nach Satzzeichen, ohne das Satzzeichen zu verlieren.
-        sentences = re.split(r"(?<=[.!?])\s+", paragraph)
-        for sentence in sentences:
-            segments.extend(_split_long_segment(sentence.strip(), max_chars))
-
-    # Gierig zu Chunks füllen: ein Segment ist ein Satz oder ein Wortstück.
     chunks: list[str] = []
-    current = ""
-    for segment in segments:
-        candidate = f"{current} {segment}" if current else segment
-        if len(candidate) <= max_chars:
-            current = candidate
-        else:
-            if current:
-                chunks.append(current)
-            current = segment
-    if current:
-        chunks.append(current)
-
-    # Nacharbeit: einzelne zu kurze Chunks mit dem Nachbarchunk verbinden.
-    index = 0
-    while index < len(chunks) - 1:
-        if len(chunks[index]) < min_chars and len(chunks[index]) + 1 + len(chunks[index + 1]) <= max_chars:
-            # Das Zusammenziehen verkürzt die Liste, index bleibt daher auf derselben Stelle.
-            chunks[index:index + 2] = [f"{chunks[index]} {chunks[index + 1]}"]
-        else:
-            index += 1
-
+    for paragraph in paragraphs:
+        ends = _sentence_ends(paragraph)
+        start = 0
+        index = 0
+        while start < len(paragraph):
+            while index < len(ends) and ends[index] - start < min_chars:
+                index += 1
+            last_in_range = None
+            while index < len(ends) and ends[index] - start <= max_chars:
+                last_in_range = ends[index]
+                index += 1
+            if last_in_range is not None:
+                end = last_in_range
+            elif index < len(ends):
+                end = ends[index]
+                index += 1
+            else:
+                end = len(paragraph)
+            chunks.append(paragraph[start:end])
+            start = end
+            while start < len(paragraph) and paragraph[start].isspace():
+                start += 1
     return chunks

@@ -93,9 +93,20 @@ zwischen 0 und 1 einschließlich liegen. Dezimalzahlen mit Punkt eingeben, etwa
 0.8. Leere Felder verwenden die Modellstandards. Die Werte beeinflussen die
 Zufälligkeit, garantieren aber keine gleichbleibende Stimme.
 
+Die **Minimale Chunkgröße (Zeichen)** und **Maximale Chunkgröße (Zeichen)**
+sind mit 400 und 600 vorbelegt. Beide müssen positive ganze Zahlen sein, das
+Minimum muss kleiner als das Maximum sein. Das Maximum ist ein Zielwert; lange
+Sätze können ihn überschreiten und mehr Zeit und Speicher benötigen oder an
+Modellgrenzen stoßen. Bei sehr langen Chunks kann das Audio unvollständig sein;
+die Vollständigkeit wird nicht automatisch geprüft.
+
 Was die Anwendung macht:
 
-- Der Text wird in Abschnitte von höchstens 600 Zeichen geteilt.
+- Innerhalb eines Absatzes wird am letzten erkannten Satzende im gewählten
+  Bereich getrennt, sonst am ersten danach. Ein Absatzende kann einen kürzeren
+  Abschnitt ergeben.
+  Gebräuchliche Abkürzungen und Datumsangaben werden bei der Satztrennung
+  berücksichtigt; nicht jede Schreibweise kann automatisch erkannt werden.
 - Zwischen Abschnitten wird eine kurze Pause gesetzt (0,3 Sekunden), zwischen Absätzen
   0,7 Sekunden.
 - Die Lautheit wird auf -20 LUFS gebracht, der Spitzenwert auf -2 dBTP.

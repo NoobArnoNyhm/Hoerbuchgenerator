@@ -47,6 +47,9 @@ Runtime-Image, initialisieren die in `.env` ausgewaehlten Modelle und starten
 den App-Container mit Compose. Anschliessend pruefen sie bis zu fuenf Minuten
 lang zyklisch den Status-Endpunkt, bis beide Modelle vollstaendig geladen sind.
 Erst dann zeigen sie die Links zur UI und zur interaktiven API-Dokumentation an.
+Bei einem Fehler `get_logger() takes 1 positional argument` muss das
+Runtime-Image mit dem Initialisierungsskript neu gebaut werden. Die Abhängigkeit
+`opentelemetry-api` ist auf die mit FastAPI kompatible Version begrenzt.
 Fuer den Modellabruf ist Netzwerkzugriff auf Hugging Face erforderlich. Falls
 Modellzugriff ein Token benoetigt, `HF_TOKEN` nur in der lokalen `.env` setzen.
 Der Runtime-Container verwendet die lokalen Modell-Caches, den
@@ -153,6 +156,7 @@ Kurzen Text als WAV synthetisieren und Ergebnis herunterladen:
 ```powershell
 curl.exe -F "text=Ein kurzer Beispieltext." -F "name=Kapitel Eins" `
   -F "voice=meine_stimme" -F "format=wav" `
+  -F "min_chunk_chars=400" -F "max_chunk_chars=600" `
   http://127.0.0.1:8000/api/v1/synthesis/text
 curl.exe -o kapitel_eins.wav `
   http://127.0.0.1:8000/api/v1/output/kapitel_eins.wav
@@ -166,6 +170,24 @@ semantische Kopf-/Fusszeilen und Seitenumbruchmarker werden ausgelassen.
 `voice` ist der Stimmen-Slug; `language` ist optional und akzeptiert einen
 Sprachcode wie `de` oder `en` (standardmaessig die erkannte Stimmensprache).
 `format` ist `wav` oder `mp3` und standardmaessig `mp3`.
+Beide Endpunkte verlangen `min_chunk_chars` und `max_chunk_chars` als positive
+Ganzzahlen; das Minimum muss kleiner als das Maximum sein. Fehlende oder
+ungültige Angaben ergeben HTTP 422. Bestehende API-Clients müssen beide Felder
+ergänzen. Im Gradio-Frontend sind 400 und 600 Zeichen vorbelegt.
+
+```powershell
+curl.exe -F "files=@kapitel.pdf" -F "voice=meine_stimme" `
+  -F "min_chunk_chars=400" -F "max_chunk_chars=600" `
+  http://127.0.0.1:8000/api/v1/synthesis/files
+```
+
+Innerhalb jedes Absatzes wird am letzten erkannten Satzende im Bereich
+getrennt; fehlt dort ein Satzende, am ersten danach. Absatzenden können einen
+kürzeren Chunk ergeben. Das Maximum ist keine harte Grenze: Lange Sätze können
+es überschreiten und Laufzeit, Speicherbedarf oder Modellgrenzen beeinflussen.
+Das Modell kann bei sehr langen Chunks unvollständiges Audio erzeugen; dessen
+Vollständigkeit wird nicht automatisch geprüft. Die Satzgrenzenerkennung kann
+mehrdeutige Abkürzungen nicht immer richtig einordnen.
 Beide Synthese-Endpunkte akzeptieren optional die Formularfelder `temperature`
 (endliche Zahl größer als `0`) und `top_p` (endliche Zahl von `0` bis `1`,
 einschließlich). Dezimalzahlen verwenden einen Punkt. Fehlende oder leere Felder
@@ -175,6 +197,7 @@ einem feldbezogenen Fehlercode. Beispiel:
 ```powershell
 curl.exe -F "text=Ein kurzer Beispieltext." -F "name=Kapitel Zwei" `
   -F "voice=meine_stimme" -F "temperature=0.8" -F "top_p=0.9" `
+  -F "min_chunk_chars=400" -F "max_chunk_chars=600" `
   http://127.0.0.1:8000/api/v1/synthesis/text
 ```
 

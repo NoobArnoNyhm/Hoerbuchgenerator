@@ -91,9 +91,19 @@ Temperature must be a finite number greater than 0; top-p must be between 0 and
 1 inclusive. Use a decimal point, for example 0.8. Empty fields use the model
 defaults. These values affect randomness but do not guarantee a consistent voice.
 
+**Minimum chunk size (characters)** and **Maximum chunk size (characters)**
+start at 400 and 600. Both must be positive integers, with the minimum smaller
+than the maximum. The maximum is a target: long sentences may exceed it,
+require more time and memory, or reach model limits. Very long chunks may
+produce incomplete audio; completeness is not checked automatically.
+
 What the application does:
 
-- The text is split into chunks of at most 600 characters.
+- Within each paragraph, text is split at the last detected sentence end in
+  the chosen range, or the first after it. A paragraph end may yield a
+  shorter chunk.
+  Common abbreviations and dates are considered when splitting sentences,
+  but not every spelling can be recognized automatically.
 - A short pause is inserted between chunks (0.3 seconds) and between paragraphs (0.7 seconds).
 - Loudness is set to -20 LUFS and the true peak to -2 dBTP.
 - The output is stored only after validation. An incomplete file is not shown.

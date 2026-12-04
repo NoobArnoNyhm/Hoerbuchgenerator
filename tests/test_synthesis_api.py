@@ -15,6 +15,8 @@ from hoerbuchgenerator.synthesis_jobs import _estimate_remaining_seconds
 from hoerbuchgenerator.worker import VoiceWorkerCancelled, VoiceWorkerCommandError
 from document_fixtures import make_epub_bytes, make_pdf_bytes
 
+TEST_CHUNKS = {"min_chunk_chars": "1", "max_chunk_chars": "13"}
+
 
 class FakeSynthesisWorker:
     def __init__(self):
@@ -105,13 +107,114 @@ def test_sampling_validation_rejects_invalid_values(field, value):
 
 
 @pytest.mark.parametrize("endpoint", ["text", "files"])
+@pytest.mark.parametrize("sizes", [
+    {},
+    {"min_chunk_chars": "1"},
+    {"max_chunk_chars": "10"},
+    {"min_chunk_chars": "", "max_chunk_chars": "10"},
+    {"min_chunk_chars": "0", "max_chunk_chars": "10"},
+    {"min_chunk_chars": "-1", "max_chunk_chars": "10"},
+    {"min_chunk_chars": "1.5", "max_chunk_chars": "10"},
+    {"min_chunk_chars": "1", "max_chunk_chars": "NaN"},
+    {"min_chunk_chars": "10", "max_chunk_chars": "10"},
+    {"min_chunk_chars": "11", "max_chunk_chars": "10"},
+])
+def test_synthesis_api_requires_valid_chunk_sizes(tmp_path, endpoint, sizes):
+    with create_client(tmp_path) as client:
+        data = {"voice": "test_voice", "format": "wav", **sizes}
+        if endpoint == "text":
+            data.update(text="A sentence.", name="Chapter")
+            response = client.post("/api/v1/synthesis/text", data=data)
+        else:
+            response = client.post(
+                "/api/v1/synthesis/files", data=data,
+                files=[("files", ("chapter.txt", b"A sentence.", "text/plain"))],
+            )
+        assert response.status_code == 422
+        assert client.get("/api/v1/status").json()["active_job"] is None
+        assert client.app.state.voice_worker.commands == []
+
+
+@pytest.mark.parametrize("endpoint", ["text", "files"])
+def test_synthesis_api_openapi_marks_chunk_sizes_required(tmp_path, endpoint):
+    with create_client(tmp_path) as client:
+        schema = client.get("/openapi.json").json()
+        body = schema["paths"][f"/api/v1/synthesis/{endpoint}"]["post"]["requestBody"]
+        ref = next(iter(body["content"].values()))["schema"]["$ref"]
+        fields = schema["components"]["schemas"][ref.rsplit("/", 1)[-1]]
+        assert {"min_chunk_chars", "max_chunk_chars"} <= set(fields["required"])
+
+
+def test_file_api_validates_chunk_sizes_before_upload_processing(tmp_path):
+    with create_client(tmp_path) as client:
+        response = client.post(
+            "/api/v1/synthesis/files",
+            data={"voice": "test_voice", "min_chunk_chars": "0", "max_chunk_chars": "10"},
+            files=[("files", ("invalid.exe", b"data", "application/octet-stream"))],
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "invalid_min_chunk_chars"
+        assert client.get("/api/v1/status").json()["active_job"] is None
+
+
+@pytest.mark.parametrize("endpoint", ["text", "files"])
+def test_synthesis_api_accepts_limits_above_600(tmp_path, endpoint):
+    text = "a" * 700 + ". Ende."
+    with create_client(tmp_path) as client:
+        data = {
+            "voice": "test_voice", "format": "wav",
+            "min_chunk_chars": "700", "max_chunk_chars": "705",
+        }
+        if endpoint == "text":
+            response = client.post(
+                "/api/v1/synthesis/text", data={**data, "text": text, "name": "Chapter"},
+            )
+        else:
+            response = client.post(
+                "/api/v1/synthesis/files", data=data,
+                files=[("files", ("chapter.txt", text.encode(), "text/plain"))],
+            )
+        assert response.status_code == 202
+        job = wait_for_job(client, response.json()["id"])
+        assert job["state"] == "completed", job
+        assert client.app.state.voice_worker.texts == ["a" * 700 + ".", "Ende."]
+
+
+def test_file_api_uses_selected_chunk_sizes_for_progress_and_each_file(tmp_path):
+    with create_client(tmp_path) as client:
+        response = client.post(
+            "/api/v1/synthesis/files",
+            data={
+                "voice": "test_voice", "format": "wav",
+                "min_chunk_chars": "20", "max_chunk_chars": "35",
+                "temperature": "0.8",
+            },
+            files=[
+                ("files", ("first.txt", b"First sentence. Second sentence. Third sentence.", "text/plain")),
+                ("files", ("second.txt", b"Another sentence. Last sentence.", "text/plain")),
+            ],
+        )
+        assert response.status_code == 202
+        job = wait_for_job(client, response.json()["id"])
+        commands = client.app.state.voice_worker.commands
+        assert [command["text"] for command in commands] == [
+            "First sentence. Second sentence.",
+            "Third sentence.",
+            "Another sentence. Last sentence.",
+        ]
+        assert all(command["temperature"] == 0.8 for command in commands)
+        assert job["total"] == job["completed"] == len(commands)
+        assert [item["chunks"] for item in job["result"]["files"]] == [2, 1]
+
+
+@pytest.mark.parametrize("endpoint", ["text", "files"])
 @pytest.mark.parametrize(("field", "value"), [
     ("temperature", "0"), ("temperature", "invalid"),
     ("top_p", "1.1"), ("top_p", "NaN"),
 ])
 def test_synthesis_api_rejects_sampling_before_starting_job(tmp_path, endpoint, field, value):
     with create_client(tmp_path) as client:
-        data = {"voice": "test_voice", "format": "wav", field: value}
+        data = {"voice": "test_voice", "format": "wav", **TEST_CHUNKS, field: value}
         if endpoint == "text":
             data.update(text="A sentence.", name="Chapter")
             response = client.post("/api/v1/synthesis/text", data=data)
@@ -135,7 +238,7 @@ def test_synthesis_api_rejects_sampling_before_starting_job(tmp_path, endpoint, 
 ])
 def test_synthesis_api_passes_sampling_to_every_chunk(tmp_path, endpoint, sampling):
     with create_client(tmp_path) as client:
-        data = {"voice": "test_voice", "format": "wav", **sampling}
+        data = {"voice": "test_voice", "format": "wav", **TEST_CHUNKS, **sampling}
         if endpoint == "text":
             data.update(text="First sentence. Second sentence.", name="Chapter")
             response = client.post("/api/v1/synthesis/text", data=data)
@@ -166,6 +269,7 @@ def test_text_api_synthesizes_and_downloads_result(tmp_path):
                 "text": "A short synthetic test sentence.",
                 "name": "Chapter One",
                 "voice": "test_voice",
+                **TEST_CHUNKS,
                 "language": "en",
                 "format": "wav",
             },
@@ -195,6 +299,7 @@ def test_job_events_stream_sends_current_terminal_snapshot(tmp_path):
                 "text": "A short synthetic test sentence.",
                 "name": "Chapter One",
                 "voice": "test_voice",
+                **TEST_CHUNKS,
                 "format": "wav",
             },
         )
@@ -220,7 +325,7 @@ def test_file_api_processes_multiple_text_files_sequentially(tmp_path):
     with create_client(tmp_path) as client:
         accepted = client.post(
             "/api/v1/synthesis/files",
-            data={"voice": "test_voice", "format": "wav"},
+            data={"voice": "test_voice", "format": "wav", **TEST_CHUNKS},
             files=[
                 ("files", ("first.txt", b"First chapter text.", "text/plain")),
                 ("files", ("second.txt", b"Second chapter text.", "text/plain")),
@@ -267,7 +372,7 @@ def test_file_api_extracts_mixed_pdf_and_epub_in_upload_order(tmp_path):
     with create_client(tmp_path) as client:
         accepted = client.post(
             "/api/v1/synthesis/files",
-            data={"voice": "test_voice", "format": "wav"},
+            data={"voice": "test_voice", "format": "wav", **TEST_CHUNKS},
             files=[
                 ("files", ("first.PDF", pdf, "application/pdf")),
                 ("files", ("second.epub", epub, "application/epub+zip")),
@@ -303,7 +408,7 @@ def test_file_api_rejects_pdf_without_extractable_text(tmp_path):
     with create_client(tmp_path) as client:
         response = client.post(
             "/api/v1/synthesis/files",
-            data={"voice": "test_voice", "format": "wav"},
+            data={"voice": "test_voice", "format": "wav", **TEST_CHUNKS},
             files=[
                 ("files", ("scanned.pdf", scanned_pdf, "application/pdf")),
             ],
@@ -360,6 +465,7 @@ def test_long_text_api_reports_chunk_progress_until_completion(tmp_path, monkeyp
                     "text": "\n\n".join(paragraphs),
                     "name": "Long Book",
                     "voice": "test_voice",
+                    **TEST_CHUNKS,
                     "language": "en",
                     "format": "wav",
                 },
@@ -399,7 +505,7 @@ def test_bulk_synthesis_keeps_completed_files_when_one_file_fails(tmp_path):
     with create_client(tmp_path) as client:
         accepted = client.post(
             "/api/v1/synthesis/files",
-            data={"voice": "test_voice", "format": "wav"},
+            data={"voice": "test_voice", "format": "wav", **TEST_CHUNKS},
             files=[
                 ("files", ("good.txt", b"Successful chapter text.", "text/plain")),
                 ("files", ("broken.txt", b"FAIL this file.", "text/plain")),
@@ -454,7 +560,7 @@ def test_partial_file_failure_excludes_unfinished_chunks_from_eta(
     with TestClient(app) as client:
         accepted = client.post(
             "/api/v1/synthesis/files",
-            data={"voice": "test_voice", "format": "wav"},
+            data={"voice": "test_voice", "format": "wav", **TEST_CHUNKS},
             files=[
                 (
                     "files",
@@ -508,7 +614,7 @@ def test_bulk_publishes_first_file_while_running_and_keeps_it_after_cancel(tmp_p
         with client:
             accepted = client.post(
                 "/api/v1/synthesis/files",
-                data={"voice": "test_voice", "format": "wav"},
+                data={"voice": "test_voice", "format": "wav", **TEST_CHUNKS},
                 files=[
                     ("files", ("first.txt", b"First chapter.", "text/plain")),
                     ("files", ("second.txt", b"Second chapter.", "text/plain")),

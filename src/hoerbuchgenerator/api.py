@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
+from hoerbuchgenerator.chunk_settings import validate_chunk_sizes
 from hoerbuchgenerator.document_extraction import (
     SUPPORTED_SYNTHESIS_INPUTS,
     SynthesisInput,
@@ -162,6 +163,8 @@ def register_api_routes(
         text: str = Form(...),
         name: str = Form(...),
         voice: str = Form(...),
+        min_chunk_chars: str = Form(..., description="Required positive integer, smaller than max_chunk_chars."),
+        max_chunk_chars: str = Form(..., description="Required positive integer, greater than min_chunk_chars."),
         language: str | None = Form(default=None),
         output_format: str = Form(default="mp3", alias="format"),
         temperature: str | None = Form(default=None, description="Optional finite number greater than 0."),
@@ -194,6 +197,8 @@ def register_api_routes(
             voice,
             language,
             output_format,
+            min_chunk_chars=min_chunk_chars,
+            max_chunk_chars=max_chunk_chars,
             **{key: value for key, value in (("temperature", temperature), ("top_p", top_p)) if value is not None},
         )
         return JSONResponse(status_code=202, content=accepted)
@@ -202,6 +207,8 @@ def register_api_routes(
     async def synthesize_files(
         files: list[UploadFile] = File(...),
         voice: str = Form(...),
+        min_chunk_chars: str = Form(..., description="Required positive integer, smaller than max_chunk_chars."),
+        max_chunk_chars: str = Form(..., description="Required positive integer, greater than min_chunk_chars."),
         language: str | None = Form(default=None),
         output_format: str = Form(default="mp3", alias="format"),
         temperature: str | None = Form(default=None, description="Optional finite number greater than 0."),
@@ -210,6 +217,7 @@ def register_api_routes(
         """Mehrere Textdateien annehmen (TXT, PDF, EPUB)."""
         items: list[SynthesisInput] = []
         try:
+            validate_chunk_sizes(min_chunk_chars, max_chunk_chars)
             for upload in files:
                 # Nur der Dateiname wird benutzt, nicht der Clientpfad: ein Client kann einen
                 # Windowspfad mit Backslash schicken.
@@ -240,6 +248,8 @@ def register_api_routes(
                 voice,
                 language,
                 output_format,
+                min_chunk_chars=min_chunk_chars,
+                max_chunk_chars=max_chunk_chars,
                 **{key: value for key, value in (("temperature", temperature), ("top_p", top_p)) if value is not None},
             )
         finally:

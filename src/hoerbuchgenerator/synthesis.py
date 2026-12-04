@@ -9,7 +9,6 @@ Ein Text wird in Absätze, Sätze und sprechbare Blöcke zerlegt; jeder Block wi
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import wave
 from typing import Callable
@@ -39,7 +38,7 @@ class SynthesisError(RuntimeError):
     """Fachlicher Fehler bei der Synthese."""
 
 
-def _chunks_with_pauses(text: str, max_chars: int = 600) -> list[tuple[str, float]]:
+def _chunks_with_pauses(text: str, min_chars: int, max_chars: int) -> list[tuple[str, float]]:
     """Blöcke samt ihrer Pause ermitteln.
 
     Jeder Block merkt sich seinen Absatz, weil die Pause von der Absatzgrenze abhängt:
@@ -52,28 +51,10 @@ def _chunks_with_pauses(text: str, max_chars: int = 600) -> list[tuple[str, floa
 
     tagged_chunks: list[tuple[str, int]] = []
     for paragraph_index, paragraph in enumerate(paragraphs):
-        sentences = re.split(r"(?<=[.!?])\s+", paragraph)
-        for sentence in sentences:
-            tagged_chunks.extend(
-                (chunk, paragraph_index)
-                for chunk in chunk_text(sentence, max_chars=max_chars)
-            )
-
-    index = 0
-    while index < len(tagged_chunks) - 1:
-        current, current_paragraph = tagged_chunks[index]
-        following, following_paragraph = tagged_chunks[index + 1]
-        if (
-            len(current) < 5
-            and len(current) + 1 + len(following) <= max_chars
-        ):
-            # Sehr kurze Reste werden mit dem folgenden Block verbunden. Der Absatz des
-            # folgenden Blocks bleibt erhalten, damit die Pause zur richtigen Gruppe gehört.
-            tagged_chunks[index:index + 2] = [
-                (f"{current} {following}", following_paragraph)
-            ]
-        else:
-            index += 1
+        tagged_chunks.extend(
+            (chunk, paragraph_index)
+            for chunk in chunk_text(paragraph, min_chars, max_chars)
+        )
 
     result: list[tuple[str, float]] = []
     for index, (chunk, paragraph_index) in enumerate(tagged_chunks):
@@ -198,12 +179,13 @@ def synthesize_file(
     output_format: str,
     work_dir: Path,
     *,
+    min_chunk_chars: int,
+    max_chunk_chars: int,
     language: str | None = None,
     temperature: float | None = None,
     top_p: float | None = None,
     cancel_check: Callable[[], bool] = lambda: False,
     progress: Callable[[int], None] = lambda completed: None,
-    max_chars: int = 600,
     publish: Callable[[Path, Path], None] = os.link,
 ) -> dict[str, str | int]:
     """Hörbuchdatei erzeugen.
@@ -244,7 +226,7 @@ def synthesize_file(
     if not prompt_path.is_file():
         raise SynthesisError("Stimmenprofil enthaelt kein Qwen-Prompt")
 
-    chunks = _chunks_with_pauses(text, max_chars)
+    chunks = _chunks_with_pauses(text, min_chunk_chars, max_chunk_chars)
     sampling = {
         key: value
         for key, value in (("temperature", temperature), ("top_p", top_p))

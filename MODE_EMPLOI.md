@@ -95,9 +95,21 @@ doit être compris entre 0 et 1 inclus. Utiliser un point décimal, par exemple
 0.8. Les champs vides utilisent les valeurs du modèle. Ces réglages influencent
 le hasard, mais ne garantissent pas une voix constante.
 
+`Taille minimale des sections (caractères)` et
+`Taille maximale des sections (caractères)` valent initialement 400 et 600.
+Ce sont des entiers positifs ; le minimum doit être inférieur au maximum.
+Le maximum est une cible : une phrase longue peut le dépasser, nécessiter plus
+de temps et de mémoire ou atteindre les limites du modèle. Les sections très
+longues peuvent produire un audio incomplet ; son intégralité n'est pas
+vérifiée automatiquement.
+
 Ce que fait l'application :
 
-- Le texte est coupé en sections de 600 caractères au plus.
+- Dans chaque paragraphe, la coupure se fait à la dernière fin de phrase
+  détectée dans la plage choisie, sinon à la première après celle-ci. Une fin
+  de paragraphe peut produire une section plus courte.
+  Les abréviations courantes et les dates sont prises en compte lors de la
+  séparation des phrases, mais toutes les formes ne sont pas reconnues.
 - Entre les sections une pause courte est mise (0,3 seconde), entre les paragraphes 0,7 seconde.
 - La sonorité est ramenée à -20 LUFS, la valeur de crête à -2 dBTP.
 - La sortie n'est déposée qu'après la vérification. Un fichier incomplet n'est pas montré.

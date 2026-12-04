@@ -91,9 +91,20 @@ musi mieścić się w zakresie od 0 do 1 włącznie. Należy użyć kropki dzies
 na przykład 0.8. Puste pola oznaczają ustawienia modelu. Wartości wpływają na
 losowość, ale nie gwarantują stałego głosu.
 
+`Minimalny rozmiar fragmentu (znaki)` i `Maksymalny rozmiar fragmentu (znaki)`
+mają początkowo wartości 400 i 600. Obie muszą być dodatnimi liczbami
+całkowitymi, a minimum musi być mniejsze od maksimum. Maksimum jest wartością
+docelową: długie zdanie może ją przekroczyć, zużyć więcej pamięci i czasu lub
+osiągnąć ograniczenia modelu. Bardzo długie fragmenty mogą dać niepełne
+nagranie; jego kompletność nie jest sprawdzana automatycznie.
+
 Co aplikacja robi:
 
-- Tekst jest dzielony na odcinki o najwyżej 600 znakach.
+- W każdym akapicie tekst jest dzielony przy ostatnim wykrytym końcu zdania
+  w wybranym zakresie albo przy pierwszym za nim. Koniec akapitu może dać
+  krótszy fragment.
+  Przy podziale zdań uwzględniane są typowe skróty i daty, ale nie każda
+  forma może zostać rozpoznana automatycznie.
 - Między odcinkami jest stawiana krótka pauza (0,3 sekundy), między akapitami 0,7 sekundy.
 - Głośność jest sprowadzana do -20 LUFS, szczytowa wartość do -2 dBTP.
 - Wynik jest odkładany dopiero po sprawdzeniu. Niekompletny plik nie jest pokazany.

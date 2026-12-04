@@ -144,6 +144,17 @@ def create_ui(
                         info=word("synthesis.top_p.info"),
                         value="",
                     )
+                with gr.Row():
+                    synthesis_min_chunk = gr.Textbox(
+                        label=word("synthesis.min_chunk.label"),
+                        info=word("synthesis.min_chunk.info"),
+                        value="400",
+                    )
+                    synthesis_max_chunk = gr.Textbox(
+                        label=word("synthesis.max_chunk.label"),
+                        info=word("synthesis.max_chunk.info"),
+                        value="600",
+                    )
                 synthesis_button = gr.Button(
                     word("button.synthesis"),
                     variant="primary",
@@ -245,6 +256,8 @@ def create_ui(
                 synthesis_format,
                 synthesis_temperature,
                 synthesis_top_p,
+                synthesis_min_chunk,
+                synthesis_max_chunk,
             ],
             outputs=[
                 job_id,
